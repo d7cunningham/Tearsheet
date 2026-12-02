@@ -54,12 +54,9 @@ def build_report(
     curve = result.equity_curve
     index = pd.DatetimeIndex(curve.index)
     warnings = [*notes, *result.warnings]
+    rate = risk_free_rate(factors, index)
     if factors is None:
-        rate = pd.Series(0.0, index=index)
         warnings.append("No factor data: the risk-free rate is taken as zero.")
-    else:
-        # The library is published a month or two late. Carry the last known rate forward.
-        rate = factors["risk_free"].reindex(index, method="ffill").fillna(0.0)
 
     profits = ticker_profits(result, market)
     report: dict[str, Any] = {
@@ -77,8 +74,8 @@ def build_report(
         "activity": asdict(measure_activity(result, profits)),
         "series": {
             "dates": [day.date() for day in index],
-            "equity": _rounded(curve),
-            "drawdown": _rounded(drawdowns(curve)),
+            "equity": rounded(curve),
+            "drawdown": rounded(drawdowns(curve)),
         },
         "years": _years(curve, benchmark),
         "contributions": _contributions(result, profits),
@@ -94,13 +91,23 @@ def build_report(
             "metrics": asdict(measure(scaled, rate)),
             **asdict(compare(curve, scaled, rate)),
         }
-        report["series"]["benchmark"] = _rounded(scaled)
-        report["series"]["benchmark_drawdown"] = _rounded(drawdowns(scaled))
+        report["series"]["benchmark"] = rounded(scaled)
+        report["series"]["benchmark_drawdown"] = rounded(drawdowns(scaled))
     if factors is not None:
         found = attribute(daily_returns(curve), factors)
         report["attribution"] = asdict(found) if found else None
-    clean: dict[str, Any] = _jsonable(report)
+    clean: dict[str, Any] = to_json(report)
     return clean
+
+
+def risk_free_rate(factors: pd.DataFrame | None, dates: pd.DatetimeIndex) -> pd.Series:
+    """Return the risk-free return for each date, or zero without factor data.
+
+    The library is published a month or two late, so the last known rate is carried forward.
+    """
+    if factors is None:
+        return pd.Series(0.0, index=dates)
+    return factors["risk_free"].reindex(dates, method="ffill").fillna(0.0)
 
 
 def summary(report: dict[str, Any]) -> dict[str, Any]:
@@ -112,6 +119,7 @@ def summary(report: dict[str, Any]) -> dict[str, Any]:
         "annual_return": metrics["annual_return"],
         "sharpe": metrics["sharpe"],
         "max_drawdown": metrics["max_drawdown"]["depth"],
+        "version": report.get("version"),
     }
 
 
@@ -149,21 +157,21 @@ def _trades(trades: pd.DataFrame) -> list[dict[str, Any]]:
     return rows
 
 
-def _rounded(values: pd.Series) -> list[float]:
+def rounded(values: pd.Series) -> list[float]:
     """Keep six significant digits, which is plenty for a chart and halves the file size."""
     return [float(f"{value:.6g}") for value in values]
 
 
-def _jsonable(value: Any) -> Any:  # noqa: ANN401
+def to_json(value: Any) -> Any:  # noqa: ANN401
     """Convert to plain JSON types, with None for anything that isn't a finite number."""
     if isinstance(value, dict):
-        return {str(key): _jsonable(item) for key, item in value.items()}
+        return {str(key): to_json(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
+        return [to_json(item) for item in value]
     if isinstance(value, (datetime, date)):
         return value.date().isoformat() if isinstance(value, datetime) else value.isoformat()
     if isinstance(value, np.generic):
-        return _jsonable(value.item())
+        return to_json(value.item())
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value

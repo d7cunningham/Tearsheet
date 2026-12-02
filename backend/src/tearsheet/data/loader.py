@@ -26,7 +26,8 @@ def load_fundamentals(cache: Cache, ticker: str) -> Fundamentals:
     cik = cache.read_companies().get(ticker)
     if cik is None or not cache.has_facts(cik):
         raise NotCachedError(
-            f"No cached SEC financials for {ticker}. Run: tearsheet data update {ticker}"
+            f"No cached SEC financials for {ticker}. Run: tearsheet data update {ticker}",
+            [ticker],
         )
     return Fundamentals(cache.read_facts(cik, ALL_TAGS))
 

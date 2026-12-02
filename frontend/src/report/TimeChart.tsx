@@ -15,6 +15,7 @@ export interface Line {
   name: string;
   values: number[];
   emphasis: boolean;
+  dashed?: boolean;
 }
 
 interface Props {
@@ -88,6 +89,7 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
           : created.addSeries(LineSeries, {
               ...shared,
               color: line.emphasis ? COLORS.strong : COLORS.quiet,
+              lineStyle: line.dashed ? LineStyle.Dashed : LineStyle.Solid,
             });
       series.setData(dates.map((time, i) => ({ time, value: line.values[i] ?? 0 })));
     }
@@ -117,7 +119,7 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
         <span className="legend-date">{day(dates[shown] ?? "")}</span>
         {lines.map((line) => (
           <span key={line.name} className="legend-item">
-            <span className={line.emphasis ? "key strong" : "key"} aria-hidden="true" />
+            <span className={`key ${line.emphasis ? "strong" : ""} ${line.dashed ? "dashed" : ""}`} aria-hidden="true" />
             {line.name}
             <strong>{format(line.values[shown] ?? 0)}</strong>
           </span>

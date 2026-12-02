@@ -1,6 +1,7 @@
 """Run a strategy over a market."""
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,17 +24,46 @@ from tearsheet.engine.strategy import (
 
 LOOKAHEAD_CHECKS = 6
 
+StrategyClass = type[Strategy] | type[SignalStrategy]
+
 
 def run(
-    strategy: type[Strategy] | type[SignalStrategy],
+    strategy: StrategyClass,
     market: Market,
     config: BacktestConfig | None = None,
 ) -> BacktestResult:
     """Backtest a strategy class."""
+    return run_stages([(market.first_bar, strategy)], market, config)
+
+
+def run_stages(
+    stages: Sequence[tuple[int, StrategyClass]],
+    market: Market,
+    config: BacktestConfig | None = None,
+) -> BacktestResult:
+    """Backtest one account whose strategy is replaced at given bars.
+
+    Each stage is (first bar, strategy), and takes over the positions it finds. Switching
+    therefore costs what it would in reality. The stages must be variants of one strategy.
+    """
     config = config or BacktestConfig()
-    if issubclass(strategy, SignalStrategy):
-        return run_weights(checked_signals(strategy, market), market, config, strategy.schedule)
-    return _run_events(strategy(), market, config)
+    starts = [bar for bar, _ in stages]
+    if not starts or starts[0] != market.first_bar or starts != sorted(set(starts)):
+        raise StrategyError("Stages must start at the first bar and be in order")
+    if starts[-1] >= len(market.dates):
+        raise StrategyError("A stage starts after the data ends")
+
+    signals = [strategy for _, strategy in stages if issubclass(strategy, SignalStrategy)]
+    if not signals:
+        events = [(bar, s) for bar, s in stages if issubclass(s, Strategy)]
+        return _run_events(events, market, config)
+    if len(signals) != len(stages):
+        raise StrategyError("Stages must all be the same kind of strategy")
+    computed = {strategy: checked_signals(strategy, market) for strategy in set(signals)}
+    weights = computed[signals[0]].copy()
+    for bar, strategy in zip(starts, signals, strict=True):
+        weights[bar:] = computed[strategy][bar:]
+    return run_weights(weights, market, config, signals[0].schedule, starts)
 
 
 def decision_bars(
@@ -104,9 +134,15 @@ def _signals(strategy: type[SignalStrategy], market: Market) -> Matrix:
 
 
 def run_weights(
-    weights: Matrix, market: Market, config: BacktestConfig, schedule: Schedule = "daily"
+    weights: Matrix,
+    market: Market,
+    config: BacktestConfig,
+    schedule: Schedule = "daily",
+    also_decide: Sequence[int] = (),
 ) -> BacktestResult:
     """Backtest precomputed target weights, one row per bar.
+
+    `also_decide` lists bars to trade on whatever the schedule says.
 
     This doesn't check how the weights were made. Use `run` with a `SignalStrategy` for that.
     """
@@ -124,7 +160,9 @@ def run_weights(
             f"max_leverage {config.max_leverage}"
         )
 
-    decide = decision_bars(market.dates, schedule, first) & ~hold
+    decide = decision_bars(market.dates, schedule, first)
+    decide[list(also_decide)] = True
+    decide &= ~hold
     if schedule == "on_change":
         previous: npt.NDArray[np.float64] | None = None
         for t in range(first, total):
@@ -164,12 +202,17 @@ class _Orders:
     value: npt.NDArray[np.float64]
 
 
-def _run_events(strategy: Strategy, market: Market, config: BacktestConfig) -> BacktestResult:
-    if strategy.schedule == "on_change":
+def _run_events(
+    stages: Sequence[tuple[int, type[Strategy]]], market: Market, config: BacktestConfig
+) -> BacktestResult:
+    replacements = dict(stages)
+    schedule = stages[0][1].schedule
+    if schedule == "on_change":
         raise StrategyError("The 'on_change' schedule only applies to a SignalStrategy")
     first, total, n = market.first_bar, len(market.dates), len(market.tickers)
     bars, params = kernel.make_bars(market, config), kernel.make_params(config)
-    decide = decision_bars(market.dates, strategy.schedule, first)
+    decide = decision_bars(market.dates, schedule, first)
+    decide[list(replacements)] = True
 
     position, last_price = np.zeros(n), np.full(n, np.nan)
     account = np.zeros(4)
@@ -178,8 +221,10 @@ def _run_events(strategy: Strategy, market: Market, config: BacktestConfig) -> B
     nothing = _Orders(0, np.zeros(n, dtype=np.int8), np.zeros(n))
     queue: deque[_Orders] = deque()
 
-    strategy.initialize()
     for t in range(first, total):
+        if t in replacements:
+            strategy = replacements[t]()
+            strategy.initialize()
         for waiting in queue:  # A share order placed before a split means post-split shares.
             waiting.value[waiting.kind == kernel.SHARES] *= market.split[t][
                 waiting.kind == kernel.SHARES

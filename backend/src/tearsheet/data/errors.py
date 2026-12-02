@@ -1,12 +1,18 @@
 """Errors raised by the data layer."""
 
+from collections.abc import Sequence
+
 
 class DataError(Exception):
     """Base class for data problems the user can act on."""
 
 
 class NotCachedError(DataError):
-    """The requested data has not been downloaded yet."""
+    """The requested data has not been downloaded yet. `tickers` lists what is missing."""
+
+    def __init__(self, message: str, tickers: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.tickers = tuple(tickers)
 
 
 class ProviderError(DataError):

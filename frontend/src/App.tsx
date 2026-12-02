@@ -1,8 +1,15 @@
-import { Link, NavLink, Route, Routes } from "react-router";
+import { lazy, Suspense } from "react";
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 
-import { BacktestsPage } from "./BacktestsPage";
+import { DataPage } from "./DataPage";
+import { StrategiesPage } from "./editor/StrategiesPage";
 import { ReportPage } from "./report/ReportPage";
+import { ResultsPage } from "./results/ResultsPage";
 import { type HealthState, useHealth } from "./useHealth";
+import { ValidationPage } from "./validation/ValidationPage";
+
+// The code editor is large, so it is only loaded when needed.
+const EditorPage = lazy(() => import("./editor/EditorPage"));
 
 interface Feature {
   name: string;
@@ -10,18 +17,22 @@ interface Feature {
   phase: number;
   /** Where the feature lives, once it exists. */
   path?: string;
+  /** Other addresses that belong to it. */
+  also?: string[];
 }
 
 const QUANT: Feature[] = [
+  { name: "Strategies", summary: "Write and run them in Python", phase: 5, path: "/strategies" },
   {
-    name: "Backtests",
-    summary: "Reports on every strategy you have run",
-    phase: 4,
-    path: "/backtests",
+    name: "Results",
+    summary: "Backtests, validations and holdout tests",
+    phase: 6,
+    path: "/results",
+    also: ["/backtests/", "/validation/"],
   },
-  { name: "Validation", summary: "Walk-forward, holdout, deflated Sharpe", phase: 6 },
   { name: "Forward tests", summary: "Frozen code, append-only signal log", phase: 7 },
   { name: "Paper portfolios", summary: "Positions marked to market daily", phase: 7 },
+  { name: "Data", summary: "Download prices and SEC financials", phase: 5, path: "/data" },
 ];
 
 const RESEARCH: Feature[] = [
@@ -56,7 +67,21 @@ export function App() {
       <main>
         <Routes>
           <Route index element={<Overview />} />
-          <Route path="backtests" element={<BacktestsPage />} />
+          <Route path="strategies" element={<StrategiesPage />} />
+          <Route
+            path="strategies/:name"
+            element={
+              <Suspense fallback={<p className="quiet">Loading the editor…</p>}>
+                <EditorPage />
+              </Suspense>
+            }
+          />
+          <Route path="validation/:id" element={<ValidationPage />} />
+          <Route path="data" element={<DataPage />} />
+          <Route path="results" element={<ResultsPage />} />
+          {/* These had their own pages before. */}
+          <Route path="backtests" element={<Navigate to="/results" replace />} />
+          <Route path="validation" element={<Navigate to="/results" replace />} />
           <Route path="backtests/:id" element={<ReportPage />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Routes>
@@ -81,14 +106,22 @@ function Overview() {
 }
 
 function NavGroup({ title, features }: { title: string; features: Feature[] }) {
+  const { pathname } = useLocation();
   return (
     <div className="nav-group">
       <div className="nav-title">{title}</div>
       {features.map((feature) =>
         feature.path ? (
-          <NavLink key={feature.name} className="nav-item" to={feature.path}>
+          <Link
+            key={feature.name}
+            className="nav-item"
+            to={feature.path}
+            aria-current={
+              [feature.path, ...(feature.also ?? [])].some((path) => pathname.startsWith(path)) ? "page" : undefined
+            }
+          >
             {feature.name}
-          </NavLink>
+          </Link>
         ) : (
           <span key={feature.name} className="nav-item" aria-disabled="true">
             {feature.name}

@@ -6,9 +6,12 @@ reads its inputs from the job directory and writes its answer there.
 
 import importlib.util
 import inspect
+import itertools
 import json
+import math
 import sys
 import traceback
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +19,9 @@ from tearsheet.engine.errors import EngineError, StrategyError
 from tearsheet.engine.strategy import SignalStrategy, Strategy
 
 StrategyClass = type[Strategy] | type[SignalStrategy]
+
+MAX_VARIANTS = 200
+_FIXED = ("universe", "fundamentals", "warmup", "schedule", "grid")
 
 
 def load_strategy(path: Path) -> StrategyClass:
@@ -56,7 +62,49 @@ def describe(strategy: StrategyClass) -> dict[str, Any]:
         "fundamentals": list(strategy.fundamentals),
         "warmup": strategy.warmup,
         "schedule": strategy.schedule,
+        "variants": variants(strategy),
     }
+
+
+def variants(strategy: StrategyClass) -> list[dict[str, Any]]:
+    """Return every combination in the strategy's grid, starting with its default values."""
+    grid = strategy.grid
+    if not isinstance(grid, Mapping):
+        raise StrategyError('grid must be a dictionary, such as {"window": [50, 100]}')
+    choices: dict[str, list[Any]] = {}
+    for name, values in grid.items():
+        default = getattr(strategy, str(name), None)
+        if name in _FIXED or not _is_simple(default):
+            raise StrategyError(
+                f"grid has {name!r}, which must be a class attribute holding a number, text or "
+                f"True/False. It can't be one of {', '.join(_FIXED)}"
+            )
+        if isinstance(values, str) or not isinstance(values, (Sequence, range)) or not values:
+            raise StrategyError(f"The grid values for {name} must be a list")
+        if not all(_is_simple(value) for value in values):
+            raise StrategyError(f"The grid values for {name} must be numbers, text or True/False")
+        choices[name] = list(values)
+    if math.prod(map(len, choices.values())) > MAX_VARIANTS:
+        raise StrategyError(f"The grid has more than {MAX_VARIANTS} combinations")
+    default = {name: getattr(strategy, name) for name in choices}
+    combinations = [
+        dict(zip(choices, c, strict=True)) for c in itertools.product(*choices.values())
+    ]
+    return list({json.dumps(c): c for c in (default, *combinations)}.values())
+
+
+def _is_simple(value: object) -> bool:
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return isinstance(value, (int, str))
+
+
+def with_parameters(strategy: StrategyClass, parameters: Mapping[str, Any]) -> StrategyClass:
+    """Return a version of the strategy with different attribute values."""
+    if not parameters:
+        return strategy
+    changed: StrategyClass = type(strategy.__name__, (strategy,), dict(parameters))
+    return changed
 
 
 def main(mode: str, job: Path) -> None:
@@ -66,28 +114,61 @@ def main(mode: str, job: Path) -> None:
         strategy = load_strategy(job / "strategy.py")
         if mode == "describe":
             answer = describe(strategy)
+        elif mode == "variants":
+            answer = _run_variants(strategy, job)
         else:
             # Imported here because compiling the engine is slow and describing doesn't need it.
             from tearsheet.engine import backtest, serialize
 
             market = serialize.read_market(job / "market.npz")
             config = serialize.read_config(job / "config.json")
-            result = backtest.run(strategy, market, config)
+            plan = json.loads((job / "stages.json").read_text(encoding="utf-8"))
+            stages = [(bar, with_parameters(strategy, parameters)) for bar, parameters in plan]
+            result = backtest.run_stages(stages or [(market.first_bar, strategy)], market, config)
             serialize.write_result(result, job / "result.npz")
             answer = {}
     except EngineError as error:
-        answer = {"error": type(error).__name__, "message": str(error)}
+        line = getattr(error, "line", None) or _line(error)
+        answer = {"error": type(error).__name__, "message": str(error), "line": line}
     except Exception as error:
-        answer = {"error": "StrategyError", "message": _explain(error)}
+        answer = {"error": "StrategyError", "message": _explain(error), "line": _line(error)}
     (job / "answer.json").write_text(json.dumps(answer), encoding="utf-8")
+
+
+def _run_variants(strategy: StrategyClass, job: Path) -> dict[str, Any]:
+    """Backtest every variant and save their daily account values."""
+    import numpy as np
+
+    from tearsheet.engine import backtest, serialize
+
+    market = serialize.read_market(job / "market.npz")
+    config = serialize.read_config(job / "config.json")
+    curves = []
+    for parameters in variants(strategy):
+        try:
+            result = backtest.run(with_parameters(strategy, parameters), market, config)
+        except Exception as error:
+            values = ", ".join(f"{name}={value!r}" for name, value in parameters.items())
+            message = str(error) if isinstance(error, EngineError) else _explain(error)
+            prefix = f"With {values}: " if values else ""
+            raise StrategyError(prefix + message, _line(error)) from error
+        curves.append(result.equity)
+    np.save(job / "curves.npy", np.column_stack(curves))
+    return {}
+
+
+def _line(error: Exception) -> int | None:
+    """Find the line of the user's file that an exception came from."""
+    if isinstance(error, SyntaxError):
+        return error.lineno
+    frames = traceback.extract_tb(error.__traceback__)
+    ours = str(Path(sys.argv[2], "strategy.py")) if len(sys.argv) > 2 else "strategy.py"
+    return next((f.lineno for f in reversed(frames) if f.filename == ours), None)
 
 
 def _explain(error: Exception) -> str:
     """Describe an exception, pointing at the line in the user's file."""
-    frames = traceback.extract_tb(error.__traceback__)
-    line = next((f.lineno for f in reversed(frames) if f.filename.endswith("strategy.py")), None)
-    if isinstance(error, SyntaxError):
-        line = error.lineno
+    line = _line(error)
     where = f" (line {line} of the strategy)" if line else ""
     return f"{type(error).__name__}: {error}{where}"
 

@@ -195,3 +195,32 @@ def test_stopping_early_is_explained(
     path.write_text(STRATEGY, encoding="utf-8")
     assert main(["backtest", str(path)]) == 0
     assert "Stopped on 2024-10-04, the last day with prices for BBB." in capsys.readouterr().out
+
+
+def test_validate_and_holdout(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    closes = 100 * np.exp(np.random.default_rng(0).normal(0.0003, 0.01, 1000).cumsum())
+    cache.write_prices("LONG", price_frame(closes.tolist(), start="2022-01-03"))
+    path = tmp_path / "s.py"
+    path.write_text(
+        "from tearsheet.engine.strategy import Strategy\n"
+        "class S(Strategy):\n"
+        "    universe = ['LONG']\n"
+        "    size = 0.5\n"
+        "    grid = {'size': [0.5, 1.0]}\n"
+        "    def on_bar(self, data, portfolio):\n"
+        "        portfolio.set_weights({'LONG': self.size})\n",
+        encoding="utf-8",
+    )
+    options = ["--benchmark", "LONG", "--train-months", "12"]
+    assert main(["validate", str(path), *options]) == 0
+    output = capsys.readouterr().out
+    assert "S, 2022-01-03 to 2024-12-31" in output
+    assert "after 2 version(s) tried" in output
+    assert len(ReportStore(tmp_path, "validations").list()) == 1
+
+    assert main(["backtest", str(path), "--holdout", "--no-save"]) == 0
+    output = capsys.readouterr().out
+    assert "S, 2025-01-01 to" in output
+    assert "first look at the holdout" in output

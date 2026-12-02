@@ -36,6 +36,10 @@ class _Base:
     warmup: ClassVar[int] = 0
     """Bars of history needed before the first decision."""
 
+    grid: ClassVar[Mapping[str, Sequence[Any]]] = {}
+    """Values to try for each tunable class attribute when validating, such as
+    `{"window": [50, 100, 200]}`. `warmup` must be long enough for all of them."""
+
 
 class Strategy(_Base):
     """Base class for event-driven strategies."""

@@ -1,5 +1,6 @@
 """Application settings, read from `TEARSHEET_*` environment variables."""
 
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -19,6 +20,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TEARSHEET_", env_ignore_empty=True)
 
     storage_dir: Path = REPO_ROOT / "storage"
+    strategies_dir: Path = REPO_ROOT / "strategies"
+    holdout_start: date = date(2025, 1, 1)
+    """Data from this day on is locked away for a final test. Moving it later after looking at
+    results defeats the point."""
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     sec_user_agent: str | None = None
     """Name and contact email sent to the SEC, which requires one from automated tools."""

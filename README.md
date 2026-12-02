@@ -4,11 +4,11 @@ A backtesting engine and an equity research platform that share the same point-i
 data. In quant finance, a tearsheet summarises a strategy; in equity research, it
 summarises a company. This project produces both.
 
-> **Status: early development.** You can backtest strategies from the command line and read
-> the reports in the web app. The research side isn't built yet. See the
+> **Status: early development.** You can write, backtest and validate strategies in the
+> web app. The research side isn't built yet. See the
 > [changelog](CHANGELOG.md).
 
-![A strategy report: account value against SPY on a log scale](docs/images/report.png)
+![The strategy editor with a finished backtest below the code](docs/images/editor.png)
 
 ## What it will do
 
@@ -40,14 +40,20 @@ make check   # formatting, linting, types, tests and frontend build
 
 ## Run a backtest
 
+Open <http://localhost:8080/strategies>, choose a strategy and press **Backtest**. If it needs data
+that isn't stored yet, the page offers to download it.
+
+![A strategy report: account value against SPY on a log scale](docs/images/report.png)
+
+The same thing from the command line:
+
 ```sh
 make data TICKERS="SPY"
 make backtest STRATEGY=trend_spy ARGS="--start 2005-01-01"
 ```
 
-This prints a summary and saves a full report. To read it, start the app with
-`docker compose up --build` and open <http://localhost:8080/backtests>. Reports include
-drawdowns, monthly returns, trades, and a regression on the Fama-French factors plus momentum.
+This prints a summary and saves the same report. Reports include drawdowns,
+monthly returns, trades, and a regression on the Fama-French factors plus momentum.
 
 Prices come from Yahoo Finance and are cached in `storage/`. Backtests read only the cache.
 
@@ -78,6 +84,30 @@ class SectorMomentum(Strategy):
 ```
 
 More examples are in [strategies](strategies).
+
+## Validate a strategy
+
+It is easy to find a strategy that worked in the past by trying enough of them. **Validate** in the
+editor, or `make validate STRATEGY=sector_momentum`, runs these checks:
+
+| Check | What it measures |
+|---|---|
+| Walk-forward analysis | Performance when parameters are chosen on past data only |
+| Bootstrap simulation | The range of outcomes across 2,000 resampled histories, and how often it beats SPY |
+| Deflated Sharpe ratio | Confidence in the Sharpe ratio, given how many versions were tried |
+| Holdout test | Performance on a final period that nothing else uses |
+
+![A validation report](docs/images/validation.png)
+
+To give walk-forward something to choose between, add a grid of values for any class attribute:
+
+```python
+    lookback = 252
+    grid = {"lookback": [63, 126, 189, 252]}
+```
+
+Data from 1 January 2025 on is the holdout. Backtests never include it, and every deliberate look
+is logged. The [design notes](docs/decisions/0006-validation.md) explain the methods and their limits.
 
 ## Speed
 
@@ -112,5 +142,9 @@ Measured on an Apple M3 Pro with Python 3.13.18 and backtrader 1.9.78.123, takin
 - Free data mostly lacks delisted companies, so backtests on individual stocks carry
   survivorship bias.
 - Daily bars only, with no limit or stop orders.
-- More detail: [data](docs/decisions/0002-data-layer.md) and
-  [engine](docs/decisions/0003-backtest-engine.md).
+- Strategy code isn't sandboxed from your files or network. Only run code you trust, and don't put
+  the app on the internet.
+- More detail: [data](docs/decisions/0002-data-layer.md),
+  [engine](docs/decisions/0003-backtest-engine.md),
+  [browser](docs/decisions/0005-browser-backtests.md) and
+  [validation](docs/decisions/0006-validation.md).

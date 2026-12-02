@@ -14,7 +14,7 @@ from tearsheet.analytics.activity import (
     measure_activity,
     ticker_profits,
 )
-from tearsheet.analytics.report import Benchmark, build_report
+from tearsheet.analytics.report import Benchmark, build_report, summary
 from tearsheet.api.app import create_app
 from tearsheet.config import Settings, get_settings
 from tearsheet.engine.backtest import run_weights
@@ -97,14 +97,14 @@ def test_report_without_benchmark_or_factors() -> None:
 def test_saved_reports_are_served(tmp_path: Path) -> None:
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: Settings(storage_dir=tmp_path)
-    client = TestClient(app)
-    assert client.get("/api/reports").json() == []
+    client = TestClient(app, base_url="http://localhost")
+    assert client.get("/api/results").json() == []
 
     report, trades = example()
-    report_id = ReportStore(tmp_path).save(report, trades)
+    report_id = ReportStore(tmp_path).save(report, summary(report), trades)
     (tmp_path / "reports" / f".{report_id}").mkdir()  # An interrupted save must not be listed.
 
-    (listed,) = client.get("/api/reports").json()
+    (listed,) = client.get("/api/results").json()
     assert (listed["id"], listed["name"]) == (report_id, "MyIdea")
     assert "my-idea" in report_id
     assert client.get(f"/api/reports/{report_id}").json() == report
@@ -116,4 +116,5 @@ def test_saved_reports_are_served(tmp_path: Path) -> None:
 def test_unknown_reports_are_not_found(tmp_path: Path, bad: str) -> None:
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: Settings(storage_dir=tmp_path)
-    assert TestClient(app).get(f"/api/reports/{bad}").status_code == 404
+    client = TestClient(app, base_url="http://localhost")
+    assert client.get(f"/api/reports/{bad}").status_code == 404

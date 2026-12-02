@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -110,20 +110,6 @@ test.each([
   expect(await screen.findByText(expected)).toBeTruthy();
 });
 
-test("lists reports and links to them", async () => {
-  const summary = { ...REPORT, id: "abc", total_return: 0.5, annual_return: 0.1, sharpe: null, max_drawdown: -0.2 };
-  open("/backtests", { "/api/reports": [summary] });
-  const link = await screen.findByRole("link", { name: "MyIdea" });
-  expect(link.getAttribute("href")).toBe("/backtests/abc");
-  const cells = within(link.closest("tr") as HTMLElement).getAllByRole("cell");
-  expect(cells.map((cell) => cell.textContent)).toContain("−20.0%");
-});
-
-test("explains how to make the first report", async () => {
-  open("/backtests", { "/api/reports": [] });
-  expect(await screen.findByText(/make backtest/)).toBeTruthy();
-});
-
 test("shows a full report", async () => {
   open("/backtests/abc", { "/api/reports/abc": FULL });
   expect(await screen.findByText("$150,000")).toBeTruthy();
@@ -139,7 +125,14 @@ test("copes with a report that has no benchmark, factors or trades", async () =>
   open("/backtests/abc", { "/api/reports/abc": REPORT });
   expect(await screen.findByText("This strategy made no trades.")).toBeTruthy();
   expect(screen.getByText("None closed")).toBeTruthy();
-  expect(screen.queryByText("Check before trusting this")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Warnings" })).toBeNull();
+});
+
+test.each(["/backtests", "/validation"])("sends the old address %s to the results", async (path) => {
+  open(path, { "/api/results": [] });
+  expect(await screen.findByRole("heading", { name: "Results" })).toBeTruthy();
+  const link = await screen.findByRole("link", { name: "Open a strategy" });
+  expect(link.getAttribute("href")).toBe("/strategies");
 });
 
 test("says when a report doesn't exist", async () => {

@@ -2,17 +2,21 @@
 
 import logging
 import os
-from typing import Annotated, Any, Literal
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Literal
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, FastAPI
 from pydantic import BaseModel
 
 from tearsheet import __version__
-from tearsheet.config import Settings, get_settings
-from tearsheet.reports import ReportStore
+from tearsheet.api import reports, runs, strategies
+from tearsheet.api.deps import CurrentSettings
+from tearsheet.api.guard import guard
+from tearsheet.config import get_settings
+from tearsheet.jobs import Jobs
 
-router = APIRouter(prefix="/api")
+router = APIRouter()
 
 
 class Health(BaseModel):
@@ -24,7 +28,7 @@ class Health(BaseModel):
 
 
 @router.get("/health")
-def health(settings: Annotated[Settings, Depends(get_settings)]) -> Health:
+def health(settings: CurrentSettings) -> Health:
     """Report whether the service is up and can write to its storage directory."""
     writable = settings.storage_dir.is_dir() and os.access(settings.storage_dir, os.W_OK)
     return Health(
@@ -34,36 +38,10 @@ def health(settings: Annotated[Settings, Depends(get_settings)]) -> Health:
     )
 
 
-def _reports(settings: Annotated[Settings, Depends(get_settings)]) -> ReportStore:
-    return ReportStore(settings.storage_dir)
-
-
-Reports = Annotated[ReportStore, Depends(_reports)]
-
-
-@router.get("/reports")
-def list_reports(reports: Reports) -> list[dict[str, Any]]:
-    """List saved strategy reports, newest first."""
-    return reports.list()
-
-
-@router.get("/reports/{report_id}")
-def get_report(report_id: str, reports: Reports) -> FileResponse:
-    """Return one full report."""
-    return _file(reports, report_id, "report.json")
-
-
-@router.get("/reports/{report_id}/trades.csv")
-def get_trades(report_id: str, reports: Reports) -> FileResponse:
-    """Download every trade in a report."""
-    return _file(reports, report_id, "trades.csv")
-
-
-def _file(reports: ReportStore, report_id: str, name: str) -> FileResponse:
-    path = reports.path(report_id, name)
-    if path is None:
-        raise HTTPException(404, "There is no report with this ID")
-    return FileResponse(path)
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    app.state.jobs.close()
 
 
 def create_app() -> FastAPI:
@@ -74,6 +52,10 @@ def create_app() -> FastAPI:
         version=__version__,
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
+        lifespan=_lifespan,
     )
-    app.include_router(router)
+    app.state.jobs = Jobs()
+    app.middleware("http")(guard)
+    for routes in (router, strategies.router, runs.router, reports.router):
+        app.include_router(routes, prefix="/api")
     return app

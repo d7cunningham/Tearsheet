@@ -1,6 +1,7 @@
 # Strategies
 
-Each file defines one strategy class. Run one from the project root:
+Each file defines one strategy class. Open them at <http://localhost:8080/strategies>, or run one from
+the project root:
 
 ```sh
 make data TICKERS="SPY"

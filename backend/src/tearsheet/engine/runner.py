@@ -13,12 +13,15 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import psutil
 
 from tearsheet.engine import errors, serialize
@@ -33,21 +36,27 @@ _LOG_LIMIT = 64_000
 
 @dataclass(frozen=True)
 class Limits:
-    """Resource limits for one strategy process."""
+    """Resource limits for one strategy process. Setting `cancel` stops it early."""
 
     seconds: float = 120.0
     memory_mb: float = 4096.0
+    cancel: threading.Event | None = None
 
 
 @dataclass(frozen=True)
 class StrategyInfo:
-    """What a strategy file declares about itself."""
+    """What a strategy file declares about itself.
+
+    `variants` holds the parameter values of every version to try, starting with the defaults.
+    It is a single empty dictionary for a strategy without a grid.
+    """
 
     name: str
     universe: tuple[str, ...]
     fundamentals: tuple[str, ...]
     warmup: int
     schedule: str
+    variants: tuple[dict[str, Any], ...] = ({},)
 
 
 def describe_strategy(source: str, limits: Limits | None = None) -> StrategyInfo:
@@ -60,6 +69,7 @@ def describe_strategy(source: str, limits: Limits | None = None) -> StrategyInfo
         fundamentals=tuple(answer["fundamentals"]),
         warmup=int(answer["warmup"]),
         schedule=str(answer["schedule"]),
+        variants=tuple(answer["variants"]),
     )
 
 
@@ -68,13 +78,33 @@ def run_strategy(
     market: Market,
     config: BacktestConfig | None = None,
     limits: Limits | None = None,
+    stages: Sequence[tuple[int, Mapping[str, Any]]] = (),
 ) -> BacktestResult:
-    """Backtest a strategy given as source code."""
+    """Backtest a strategy given as source code.
+
+    `stages` optionally lists (first bar, parameter values) to switch to during the run.
+    """
     with _job(source) as job:
         serialize.write_market(market, job / "market.npz")
         serialize.write_config(config or BacktestConfig(), job / "config.json")
+        (job / "stages.json").write_text(json.dumps(list(stages)), encoding="utf-8")
         _, logs = _execute("run", job, limits or Limits())
         return serialize.read_result(job / "result.npz", logs)
+
+
+def run_variants(
+    source: str, market: Market, config: BacktestConfig, limits: Limits | None = None
+) -> npt.NDArray[np.float64]:
+    """Backtest every variant of a strategy.
+
+    Returns daily account values from the first trading bar, with one column per variant.
+    """
+    with _job(source) as job:
+        serialize.write_market(market, job / "market.npz")
+        serialize.write_config(config, job / "config.json")
+        _execute("variants", job, limits or Limits())
+        curves: npt.NDArray[np.float64] = np.load(job / "curves.npy", allow_pickle=False)
+        return curves
 
 
 @contextlib.contextmanager
@@ -116,14 +146,19 @@ def _execute(mode: str, job: Path, limits: Limits) -> tuple[dict[str, Any], str]
         )
     answer: dict[str, Any] = json.loads(answer_path.read_text(encoding="utf-8"))
     if "error" in answer:
-        kind = {"LookAheadError": errors.LookAheadError, "StrategyError": errors.StrategyError}
-        raise kind.get(answer["error"], errors.EngineError)(answer["message"])
+        kinds = {"LookAheadError": errors.LookAheadError, "StrategyError": errors.StrategyError}
+        kind = kinds.get(answer["error"])
+        if kind is None:
+            raise errors.EngineError(answer["message"])
+        raise kind(answer["message"], answer["line"])
     return answer, logs
 
 
 def _supervise(process: subprocess.Popen[bytes], limits: Limits) -> None:
     deadline = time.monotonic() + limits.seconds
     while process.poll() is None:
+        if limits.cancel is not None and limits.cancel.is_set():
+            raise errors.CancelledError("The run was cancelled")
         if time.monotonic() > deadline:
             raise errors.LimitExceededError(
                 f"The strategy was stopped after {limits.seconds:g} seconds"

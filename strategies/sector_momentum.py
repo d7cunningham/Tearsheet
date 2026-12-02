@@ -12,8 +12,12 @@ class SectorMomentum(Strategy):
     schedule = "monthly"
     warmup = 252
 
+    lookback = 252
+    holdings = 3
+    grid = {"lookback": [63, 126, 189, 252], "holdings": [2, 3, 4]}
+
     def on_bar(self, data: BarData, portfolio: Portfolio) -> None:
-        close = data.history("close", 253)
+        close = data.history("close", self.lookback + 1)
         momentum = (close.iloc[-22] / close.iloc[0] - 1).dropna()
-        best = momentum.nlargest(3).index
-        portfolio.set_weights({ticker: 1 / 3 for ticker in best})
+        best = momentum.nlargest(self.holdings).index
+        portfolio.set_weights({ticker: 1 / self.holdings for ticker in best})

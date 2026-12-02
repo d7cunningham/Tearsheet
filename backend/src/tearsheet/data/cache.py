@@ -56,7 +56,8 @@ class Cache:
         if missing:
             raise NotCachedError(
                 f"No cached prices for {', '.join(missing)}. "
-                f"Run: tearsheet data update {' '.join(missing)}"
+                f"Run: tearsheet data update {' '.join(missing)}",
+                missing,
             )
         parts = [
             _query("SELECT * FROM read_parquet(?) ORDER BY date", str(self._price_path(ticker)))

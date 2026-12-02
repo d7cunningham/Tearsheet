@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 
-import { fetchReport, type Metrics, NotFoundError, type Report, tradesUrl } from "../api";
+import { fetchReport, isNotFound, type Metrics, type Report, tradesUrl } from "../api";
 import { day, decimal, dollars, percent, shares, signedPercent } from "../format";
+import { Progress } from "../results/Progress";
 import { useLoad } from "../useLoad";
 import { Factors } from "./Factors";
 import { MonthlyReturns } from "./MonthlyReturns";
@@ -16,14 +17,14 @@ export function ReportPage() {
   if (state.kind === "failed") {
     return (
       <>
-        <h1>{state.error instanceof NotFoundError ? "Report not found" : "Can't load this report"}</h1>
+        <h1>{isNotFound(state.error) ? "Report not found" : "Can't load this report"}</h1>
         <p className="lede">
-          {state.error instanceof NotFoundError
+          {isNotFound(state.error)
             ? "It may have been deleted from the storage folder."
             : "Check that the backend is running, then reload the page."}
         </p>
         <p>
-          <Link to="/backtests">All backtests</Link>
+          <Link to="/results">All results</Link>
         </p>
       </>
     );
@@ -52,7 +53,7 @@ export function ReportView({ id, report }: { id: string; report: Report }) {
     <article className="report">
       <header>
         <p className="crumb">
-          <Link to="/backtests">Backtests</Link>
+          <Link to="/results">Results</Link>
         </p>
         <h1>{report.name}</h1>
         <p className="quiet">
@@ -70,9 +71,11 @@ export function ReportView({ id, report }: { id: string; report: Report }) {
         </p>
       </header>
 
+      <Progress id={id} report={report} />
+
       {report.warnings.length > 0 && (
         <section className="warnings" aria-label="Warnings">
-          <h2>Check before trusting this</h2>
+          <h2>Warnings</h2>
           <ul>
             {report.warnings.map((warning) => (
               <li key={warning}>{warning}</li>
@@ -198,7 +201,7 @@ export function ReportView({ id, report }: { id: string; report: Report }) {
 
       {Object.keys(report.open_orders).length > 0 && (
         <section>
-          <h2>Orders for the next trading day</h2>
+          <h2>Orders waiting when the data ended</h2>
           <dl className="facts">
             {Object.entries(report.open_orders).map(([ticker, order]) => (
               <Fact key={ticker} name={ticker} value={order} />
@@ -225,7 +228,7 @@ export function ReportView({ id, report }: { id: string; report: Report }) {
   );
 }
 
-function toLines(report: Report, ours: number[], theirs: number[] | undefined): Line[] {
+export function toLines(report: Report, ours: number[], theirs: number[] | undefined): Line[] {
   const lines: Line[] = [{ name: report.name, values: ours, emphasis: true }];
   if (report.benchmark && theirs) {
     lines.push({ name: report.benchmark.ticker, values: theirs, emphasis: false });

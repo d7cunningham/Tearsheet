@@ -15,7 +15,7 @@ RUN uv sync --frozen --no-dev --no-editable
 RUN useradd --create-home --uid 1000 app && mkdir /storage && chown app /storage
 USER app
 
-ENV PATH="/app/.venv/bin:$PATH" TEARSHEET_STORAGE_DIR=/storage
+ENV PATH="/app/.venv/bin:$PATH" TEARSHEET_STORAGE_DIR=/storage TEARSHEET_STRATEGIES_DIR=/strategies
 # Writable whichever user the container runs as.
 ENV HOME=/tmp NUMBA_CACHE_DIR=/tmp/numba
 EXPOSE 8000

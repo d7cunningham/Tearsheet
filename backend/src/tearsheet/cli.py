@@ -8,25 +8,24 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
-from tearsheet.analytics.report import Benchmark, build_report
+from tearsheet.analytics.report import summary
+from tearsheet.backtests import Request, Workspace, run_backtest
 from tearsheet.config import get_settings
 from tearsheet.data.cache import Cache
 from tearsheet.data.concepts import CONCEPTS
 from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError
-from tearsheet.data.loader import load_fundamentals, load_market, load_splits
+from tearsheet.data.loader import load_fundamentals, load_splits
 from tearsheet.data.prices import NEW_YORK
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.data.update import Update, update_factors, update_fundamentals, update_prices
 from tearsheet.data.yahoo import YahooPrices
 from tearsheet.engine.config import BacktestConfig, Costs
 from tearsheet.engine.errors import EngineError
-from tearsheet.engine.market import Market
-from tearsheet.engine.runner import describe_strategy, run_strategy
-from tearsheet.reports import ReportStore
+from tearsheet.validate import WalkForward, run_validation
+from tearsheet.validate import summary as validation_summary
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -64,19 +63,33 @@ def _parser() -> argparse.ArgumentParser:
     financials.set_defaults(handler=_financials)
 
     backtest = commands.add_parser("backtest", help="run a strategy file on cached data")
-    backtest.add_argument("file", type=Path)
-    backtest.add_argument("--start", type=date.fromisoformat, metavar="YYYY-MM-DD")
-    backtest.add_argument("--end", type=date.fromisoformat, metavar="YYYY-MM-DD")
-    defaults, costs = BacktestConfig(), Costs()
-    backtest.add_argument("--cash", type=float, default=defaults.initial_cash)
-    backtest.add_argument("--fill-at", choices=["open", "close"], default=defaults.fill_at)
-    backtest.add_argument("--max-leverage", type=float, default=defaults.max_leverage)
-    backtest.add_argument("--spread-bps", type=float, default=costs.spread_bps)
-    backtest.add_argument("--slippage-bps", type=float, default=costs.slippage_bps)
-    backtest.add_argument("--benchmark", default="SPY", metavar="TICKER")
+    _add_run_options(backtest)
     backtest.add_argument("--no-save", action="store_true", help="don't save a report")
+    backtest.add_argument(
+        "--holdout", action="store_true", help="test on the locked final period. This is logged"
+    )
     backtest.set_defaults(handler=_backtest)
+
+    validate = commands.add_parser("validate", help="check whether a result is likely to be real")
+    _add_run_options(validate)
+    walk = WalkForward()
+    validate.add_argument("--train-months", type=int, default=walk.train_months)
+    validate.add_argument("--test-months", type=int, default=walk.test_months)
+    validate.set_defaults(handler=_validate)
     return parser
+
+
+def _add_run_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("file", type=Path)
+    parser.add_argument("--start", type=date.fromisoformat, metavar="YYYY-MM-DD")
+    parser.add_argument("--end", type=date.fromisoformat, metavar="YYYY-MM-DD")
+    defaults, costs = BacktestConfig(), Costs()
+    parser.add_argument("--cash", type=float, default=defaults.initial_cash)
+    parser.add_argument("--fill-at", choices=["open", "close"], default=defaults.fill_at)
+    parser.add_argument("--max-leverage", type=float, default=defaults.max_leverage)
+    parser.add_argument("--spread-bps", type=float, default=costs.spread_bps)
+    parser.add_argument("--slippage-bps", type=float, default=costs.slippage_bps)
+    parser.add_argument("--benchmark", default="SPY", metavar="TICKER")
 
 
 def _update(args: argparse.Namespace, cache: Cache) -> int:
@@ -102,18 +115,18 @@ def _print_updates(results: list[Update]) -> None:
 
 
 def _status(_: argparse.Namespace, cache: Cache) -> int:
-    summary = cache.price_summary()
-    if summary.empty:
+    prices = cache.price_summary()
+    if prices.empty:
         print("Nothing cached yet. Run: tearsheet data update SPY")
         return 0
     companies = cache.read_companies()
-    summary["first"] = summary["first"].dt.date
-    summary["last"] = summary["last"].dt.date
-    summary["financials"] = [
+    prices["first"] = prices["first"].dt.date
+    prices["last"] = prices["last"].dt.date
+    prices["financials"] = [
         "yes" if t in companies and cache.has_facts(companies[t]) else "no"
-        for t in summary["ticker"]
+        for t in prices["ticker"]
     ]
-    print(summary.to_string(index=False))
+    print(prices.to_string(index=False))
     return 0
 
 
@@ -139,39 +152,88 @@ def _financials(args: argparse.Namespace, cache: Cache) -> int:
     return 0
 
 
-def _backtest(args: argparse.Namespace, cache: Cache) -> int:
-    source = args.file.read_text(encoding="utf-8")
-    config = BacktestConfig(
-        initial_cash=args.cash,
-        fill_at=args.fill_at,
-        max_leverage=args.max_leverage,
-        costs=Costs(spread_bps=args.spread_bps, slippage_bps=args.slippage_bps),
-    )
-    info = describe_strategy(source)
-    market = load_market(cache, info.universe, args.start, args.end, info.warmup, info.fundamentals)
-    began = time.perf_counter()
-    result = run_strategy(source, market, config)
-    elapsed = time.perf_counter() - began
+def _space() -> Workspace:
+    settings = get_settings()
+    return Workspace(settings.storage_dir, settings.holdout_start)
 
-    benchmark, notes = _benchmark(cache, normalise_ticker(args.benchmark), result.equity_curve)
-    report = build_report(
-        info.name,
-        source,
-        result,
-        market,
-        benchmark,
-        cache.read_factors(),
-        [*_out_of_date(cache, market, args.end), *notes, *_missing_fundamentals(market)],
+
+def _request(args: argparse.Namespace) -> Request:
+    return Request(
+        source=args.file.read_text(encoding="utf-8"),
+        config=BacktestConfig(
+            initial_cash=args.cash,
+            fill_at=args.fill_at,
+            max_leverage=args.max_leverage,
+            costs=Costs(spread_bps=args.spread_bps, slippage_bps=args.slippage_bps),
+        ),
+        start=args.start,
+        end=args.end,
+        benchmark=args.benchmark,
+        holdout=getattr(args, "holdout", False),
     )
+
+
+def _backtest(args: argparse.Namespace, _: Cache) -> int:
+    space = _space()
+    began = time.perf_counter()
+    report, result = run_backtest(space, _request(args))
+    elapsed = time.perf_counter() - began
     _print_report(report)
-    print(f"Run time     {elapsed:.2f}s, including process startup")
+    print(f"Run time     {elapsed:.2f}s, including loading data and building the report")
+    if not args.holdout:
+        print(f"\nData from {space.holdout_start} on is locked as a holdout for a final test.")
     if result.logs:
         print(f"\nStrategy output:\n{result.logs}")
     if not args.no_save:
-        report_id = ReportStore(get_settings().storage_dir).save(report, result.trades)
-        print(f"\nFull report: http://localhost:8080/backtests/{report_id}")
-        print("(Start the app first with: docker compose up)")
+        report_id = space.reports.save(report, summary(report), result.trades)
+        _print_link("backtests", report_id)
     return 0
+
+
+def _validate(args: argparse.Namespace, _: Cache) -> int:
+    space = _space()
+    walk = WalkForward(args.train_months, args.test_months)
+    report = run_validation(space, _request(args), walk)
+    _print_validation(report)
+    _print_link("validation", space.validations.save(report, validation_summary(report)))
+    return 0
+
+
+def _print_link(page: str, report_id: str) -> None:
+    print(f"\nFull report: http://localhost:8080/{page}/{report_id}")
+    print("(Start the app first with: docker compose up)")
+
+
+def _print_validation(report: dict[str, Any]) -> None:
+    print(f"{report['name']}, {report['start']} to {report['end']}\n")
+    walk, spread, deflated = report["walk_forward"], report["bootstrap"], report["deflated"]
+    print(f"Sharpe ratio        {_ratio(report['metrics']['sharpe'])} with its default parameters")
+    if walk:
+        print(
+            f"Walk-forward        {_ratio(walk['metrics']['sharpe'])} when parameters are chosen "
+            f"on past data only"
+        )
+    elif len(report["variants"]) < 2:
+        print("Walk-forward        skipped, as the strategy has no grid of parameters to choose")
+    else:
+        print("Walk-forward        skipped, as there isn't enough history")
+    low, high = spread["annual_return"][0], spread["annual_return"][-1]
+    print(f"Likely range        {low:.1%} to {high:.1%} a year, in 90% of reshuffled histories")
+    chance, benchmark = spread["chance_of_beating_benchmark"], report["benchmark"]
+    if benchmark:
+        print(f"{'':<20}and ended ahead of {benchmark['ticker']} in {chance:.0%} of them")
+    if deflated:
+        print(
+            f"Deflated Sharpe     {deflated['probability']:.0%} confidence that the Sharpe ratio "
+            f"isn't luck, after {deflated['trials']} version(s) tried.\n{'':<20}"
+            f"Just holding the market can pass this too, so compare with the benchmark"
+        )
+    for warning in report["warnings"]:
+        print(f"\nWarning: {warning}")
+
+
+def _ratio(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
 
 
 def _print_report(report: dict[str, Any]) -> None:
@@ -200,50 +262,6 @@ def _print_report(report: dict[str, Any]) -> None:
             print(f"  {name}: {order}")
     for warning in report["warnings"]:
         print(f"\nWarning: {warning}")
-
-
-def _benchmark(cache: Cache, ticker: str, curve: pd.Series) -> tuple[Benchmark | None, list[str]]:
-    """Return the value of holding one ticker with dividends reinvested.
-
-    A benchmark that doesn't cover the whole backtest would make the comparison wrong, so it is
-    left out with an explanation.
-    """
-    if not cache.has_prices(ticker):
-        return None, [f"No {ticker} comparison. Run: make data TICKERS={ticker}"]
-    market = load_market(cache, [ticker])
-    dates = pd.DatetimeIndex(market.dates)
-    if dates[0] > curve.index[0]:
-        return None, [f"No {ticker} comparison, as its prices only start on {dates[0].date()}."]
-    if dates[-1] < curve.index[-1]:
-        return None, [
-            f"No {ticker} comparison, as its prices end on {dates[-1].date()}. "
-            f"Run: make data TICKERS={ticker}"
-        ]
-    values = (market.last_close * market.return_factor)[:, 0]
-    return Benchmark(ticker, pd.Series(values, index=dates)), []
-
-
-def _out_of_date(cache: Cache, market: Market, end: date | None) -> list[str]:
-    """Explain why a backtest stops early when some tickers have newer prices than others."""
-    last = pd.Timestamp(market.dates[-1])
-    cached = cache.price_summary().set_index("ticker")["last"].reindex(list(market.tickers))
-    if end is not None or not (cached > last).any():
-        return []
-    behind = cached[cached == last].index.tolist()
-    return [f"Stopped on {last.date()}, the last day with prices for {', '.join(behind)}."]
-
-
-def _missing_fundamentals(market: Market) -> list[str]:
-    """Point out tickers a strategy could barely consider because their financials are absent."""
-    priced = np.isfinite(market.close[market.first_bar :])
-    messages = []
-    for item, values in market.extra.items():
-        missing = priced & np.isnan(values[market.first_bar :])
-        share = missing.sum(axis=0) / np.maximum(1, priced.sum(axis=0))
-        gaps = [f"{t} ({s:.0%})" for t, s in zip(market.tickers, share, strict=True) if s > 0.1]
-        if gaps:
-            messages.append(f"{item} is missing on many trading days for {', '.join(gaps)}.")
-    return messages
 
 
 if __name__ == "__main__":

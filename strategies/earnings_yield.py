@@ -16,7 +16,10 @@ class EarningsYield(Strategy):
     fundamentals = ["net_income", "market_cap"]
     schedule = "monthly"
 
+    holdings = 5
+    grid = {"holdings": [3, 5, 8]}
+
     def on_bar(self, data: BarData, portfolio: Portfolio) -> None:
         earnings_yield = data.current("net_income") / data.current("market_cap")
-        cheapest = earnings_yield.dropna().nlargest(5).index
-        portfolio.set_weights({ticker: 0.2 for ticker in cheapest})
+        cheapest = earnings_yield.dropna().nlargest(self.holdings).index
+        portfolio.set_weights({ticker: 1 / self.holdings for ticker in cheapest})

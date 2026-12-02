@@ -2,14 +2,15 @@
 services:
   api:
     build: ./backend
-    # Must be able to write to ./storage. On Linux, set this to the output of `id -u`.
+    # Must be able to write to ./storage and ./strategies. On Linux, set this to the output of `id -u`.
     user: "${TEARSHEET_UID:-1000}"
     environment:
       TEARSHEET_LOG_LEVEL: ${TEARSHEET_LOG_LEVEL:-INFO}
       TEARSHEET_SEC_USER_AGENT: ${TEARSHEET_SEC_USER_AGENT:-}
+      TEARSHEET_HOLDOUT_START: ${TEARSHEET_HOLDOUT_START:-}
     volumes:
       - ./storage:/storage
-      - ./strategies:/strategies:ro
+      - ./strategies:/strategies
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 10s

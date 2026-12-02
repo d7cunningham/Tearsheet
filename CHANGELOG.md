@@ -11,8 +11,8 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 2 | Data layer: prices, SEC fundamentals, local cache | Done, 2026-12-02 |
 | 3 | Backtester core | Done, 2026-12-02 |
 | 4 | Strategy report and speed benchmarks | Done, 2026-12-02 |
-| 5 | Web UI for backtesting | Not started |
-| 6 | Validation tools | Not started |
+| 5 | Web UI for backtesting | Done, 2026-12-02 |
+| 6 | Validation tools | Done, 2026-12-02 |
 | 7 | Forward testing and paper portfolios | Not started |
 | 8 | Company report v1: valuation and business breakdown | Not started |
 | 9 | Filing analysis | Not started |
@@ -21,6 +21,78 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 12 | Sector reports and export | Not started |
 | 13 | AI context section (optional) | Not started |
 | 14 | Polish and research write-ups | Not started |
+
+## Phase 6: Validation tools (2026-12-02)
+
+Checks on whether a good backtest is likely to be real, from the browser or with
+`make validate STRATEGY=trend_spy`.
+
+### Changed
+- **Backtests now stop on 31 December 2024.** Data from 1 January 2025 is locked as a holdout, for
+  one final test. Use `--holdout` or the button on a validation report. Every look is logged. The
+  date can be set in `.env`, but is meant to be left alone.
+- The example strategies have a `grid` of parameters. `trend_spy` needs 250 days of history
+  instead of 200, so it starts a little later when no start date is given.
+
+### Added
+- **Walk-forward:** picks the best parameters on 3 years of data, trades the next year, and repeats.
+- **Range of outcomes:** reshuffles the returns into 2,000 alternative histories to show how
+  different things could have been, and how often the strategy would have beaten SPY.
+- **Deflated Sharpe ratio:** allows for how many versions were tried. Every version is counted
+  automatically.
+- Validation reports, and a record of every look at the holdout.
+
+### Changed after first use
+- Report sections are named after the method, such as "Walk-forward analysis", instead of being
+  written as questions.
+
+### Checked
+- The deflated Sharpe ratio matches the worked example in the original paper.
+- The spread of the reshuffled histories matches the exact formula to within 3%.
+- Multiplying every locked price by 50 changes nothing in a validation.
+- Earlier walk-forward steps are identical when later data is removed.
+
+### Worth knowing
+- The example strategies were run on data up to December 2026 before the holdout existed, so it
+  isn't truly unseen for them.
+- In walk-forward tests, `trend_spy` did worse than SPY (Sharpe 0.34 against 0.46).
+
+## Phase 5: Backtesting in the browser (2026-12-02)
+
+You can write, run and read backtests without the command line.
+
+### Added
+- **Strategies page:** lists the files in `strategies/` and creates new ones from two templates.
+- **Editor:** Python highlighting, autocomplete for the strategy API and a reference panel.
+  Cmd+S saves and Cmd+Enter runs. Errors are marked on the line they came from.
+- **Results under the code:** a chart, the main numbers against SPY, warnings and printed output,
+  with a link to the full report. Runs can be cancelled.
+- **Missing data** can be downloaded with one click, after which the run starts again.
+- **Data page:** shows what is stored, adds tickers and updates everything.
+- Unsaved code survives leaving the page. If a file was also edited elsewhere, you choose which
+  version to keep.
+
+### Added after first use
+- Strategies, backtests and validations can be deleted from their lists, with a second click to
+  confirm. Deleting is permanent. It doesn't reset the count of versions tried or the holdout log.
+
+- **One Results page** replaces the separate Backtests and Validation pages. Results are grouped by
+  strategy, with a progress line from backtest to validation to holdout test.
+- Each report shows the same progress for exactly its own code and settings, with a Validate button
+  if that hasn't been done. Changing the logic or settings starts the line again. Changing only
+  comments, the grid or the dates doesn't.
+- Backtests from before the holdout existed are marked "includes holdout data".
+
+### Security
+- The web app can now run code, so other websites open in your browser are blocked from using it.
+- Docker can now write to `strategies/`. It was read-only before.
+
+### Checked
+- In Chrome, on a copy of the real data: creating a strategy, downloading what it needed, a
+  backtest, a code error, an edit conflict, a validation, the holdout test and phone-sized pages.
+
+### Tests for Phases 5 and 6
+- 339 backend tests, up from 269, and 32 frontend tests, up from 11.
 
 ## Phase 4: Strategy report and speed benchmarks (2026-12-02)
 

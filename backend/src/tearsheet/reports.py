@@ -1,7 +1,7 @@
-"""Saved strategy reports.
+"""Saved reports.
 
-Each report is a folder holding `report.json`, a small `summary.json` for lists, and every
-trade in `trades.csv`.
+Each report is a folder holding `report.json` and a small `summary.json` for lists. Backtest
+reports also have every trade in `trades.csv`.
 """
 
 import json
@@ -15,18 +15,18 @@ from typing import Any
 
 import pandas as pd
 
-from tearsheet.analytics.report import summary
-
 _ID = re.compile(r"\d{8}-\d{6}-[a-z0-9-]{1,48}-[0-9a-f]{4}")
 
 
 class ReportStore:
     """Reads and writes reports under the storage directory."""
 
-    def __init__(self, storage: Path) -> None:
-        self._root = storage / "reports"
+    def __init__(self, storage: Path, folder: str = "reports") -> None:
+        self._root = storage / folder
 
-    def save(self, report: dict[str, Any], trades: pd.DataFrame) -> str:
+    def save(
+        self, report: dict[str, Any], summary: dict[str, Any], trades: pd.DataFrame | None = None
+    ) -> str:
         """Save a report and return its ID."""
         words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", report["name"]).lower()
         slug = re.sub(r"[^a-z0-9]+", "-", words).strip("-")[:48] or "strategy"
@@ -37,10 +37,11 @@ class ReportStore:
         partial = self._root / f".{report_id}"
         partial.mkdir(parents=True)
         try:
-            for name, content in (("report", report), ("summary", summary(report))):
+            for name, content in (("report", report), ("summary", summary)):
                 text = json.dumps(content, allow_nan=False, separators=(",", ":"))
                 (partial / f"{name}.json").write_text(text, encoding="utf-8")
-            trades.to_csv(partial / "trades.csv", index=False)
+            if trades is not None:
+                trades.to_csv(partial / "trades.csv", index=False)
             os.replace(partial, self._root / report_id)
         finally:
             shutil.rmtree(partial, ignore_errors=True)
@@ -55,6 +56,16 @@ class ReportStore:
             {"id": folder.name} | json.loads((folder / "summary.json").read_text(encoding="utf-8"))
             for folder in folders
         ]
+
+    def delete(self, report_id: str) -> bool:
+        """Delete a report for good. Returns whether there was one."""
+        if not _ID.fullmatch(report_id) or not (self._root / report_id).is_dir():
+            return False
+        # Renamed first, so a half-deleted report is never listed.
+        doomed = self._root / f".deleted-{report_id}"
+        os.replace(self._root / report_id, doomed)
+        shutil.rmtree(doomed)
+        return True
 
     def path(self, report_id: str, name: str) -> Path | None:
         """Return the path of one file in a report, or None if there is no such report."""
