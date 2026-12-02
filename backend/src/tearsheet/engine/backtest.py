@@ -144,7 +144,7 @@ def run_weights(
     )  # fmt: skip
 
     open_orders = {
-        ticker: f"target weight {targets[t, i]:.4f}"
+        ticker: _describe_weight(targets[t, i])
         for t in range(max(first, total - config.delay), total)
         if decide[t]
         for i, ticker in enumerate(market.tickers)
@@ -208,7 +208,7 @@ def _run_events(strategy: Strategy, market: Market, config: BacktestConfig) -> B
 
     open_orders = {
         market.tickers[i]: (
-            f"target weight {orders.value[i]:.4f}"
+            _describe_weight(orders.value[i])
             if orders.kind[i] == kernel.WEIGHT
             else f"{orders.value[i]:+g} shares"
         )
@@ -309,7 +309,7 @@ def _warnings(market: Market, history: _History, account: npt.NDArray[np.float64
     for bar, i in np.argwhere(history.events == 2):
         messages.append(
             f"{market.tickers[i]} has no prices from {_day(market, bar)}. "
-            f"Its position was closed at the last known price."
+            f"Its position was closed at the last known price. If it still trades, update its data."
         )
     unfilled = (history.events == 1).sum(axis=0)
     for i in np.flatnonzero(unfilled):
@@ -317,6 +317,10 @@ def _warnings(market: Market, history: _History, account: npt.NDArray[np.float64
             f"{market.tickers[i]}: {unfilled[i]} order(s) dropped because there was no price."
         )
     return messages
+
+
+def _describe_weight(weight: float) -> str:
+    return f"move to {weight:.1%} of the account" if weight else "close the position"
 
 
 def _day(market: Market, bar: int) -> str:

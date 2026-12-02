@@ -1,13 +1,11 @@
-"""Settings validation, saved files and headline numbers."""
+"""Settings validation and saved files."""
 
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 
-from tearsheet.analytics.summary import summarise
 from tearsheet.engine import serialize
 from tearsheet.engine.backtest import run_weights
 from tearsheet.engine.config import BacktestConfig, Costs
@@ -71,19 +69,6 @@ def test_saved_files_contain_no_pickles(tmp_path: Path) -> None:
     np.savez(tmp_path / "evil.npz", dates=np.array([{"a": 1}], dtype=object))
     with pytest.raises(ValueError, match="allow_pickle"):
         serialize.read_market(tmp_path / "evil.npz")
-
-
-def test_summary() -> None:
-    dates = pd.DatetimeIndex(["2020-01-01", "2021-01-01", "2022-01-01"])
-    summary = summarise(pd.Series([100.0, 50.0, 121.0], index=dates))
-    assert summary.total_return == pytest.approx(0.21)
-    assert summary.annual_return == pytest.approx(0.1, abs=1e-3)
-    assert summary.max_drawdown == pytest.approx(-0.5)
-
-
-def test_summary_of_one_day() -> None:
-    summary = summarise(pd.Series([100.0], index=pd.DatetimeIndex(["2020-01-01"])))
-    assert (summary.total_return, summary.annual_return, summary.max_drawdown) == (0, 0, 0)
 
 
 def test_returns_and_weights_describe_the_equity_curve() -> None:

@@ -1,13 +1,24 @@
-import { useHealth, type HealthState } from "./useHealth";
+import { Link, NavLink, Route, Routes } from "react-router";
+
+import { BacktestsPage } from "./BacktestsPage";
+import { ReportPage } from "./report/ReportPage";
+import { type HealthState, useHealth } from "./useHealth";
 
 interface Feature {
   name: string;
   summary: string;
   phase: number;
+  /** Where the feature lives, once it exists. */
+  path?: string;
 }
 
 const QUANT: Feature[] = [
-  { name: "Backtests", summary: "Write a strategy, run it, read the report", phase: 5 },
+  {
+    name: "Backtests",
+    summary: "Reports on every strategy you have run",
+    phase: 4,
+    path: "/backtests",
+  },
   { name: "Validation", summary: "Walk-forward, holdout, deflated Sharpe", phase: 6 },
   { name: "Forward tests", summary: "Frozen code, append-only signal log", phase: 7 },
   { name: "Paper portfolios", summary: "Positions marked to market daily", phase: 7 },
@@ -33,9 +44,9 @@ export function App() {
           Tearsheet
         </div>
         <nav aria-label="Main">
-          <a className="nav-item" href="/" aria-current="page">
+          <NavLink className="nav-item" to="/" end>
             Overview
-          </a>
+          </NavLink>
           <NavGroup title="Quant" features={QUANT} />
           <NavGroup title="Research" features={RESEARCH} />
         </nav>
@@ -43,16 +54,29 @@ export function App() {
       </aside>
 
       <main>
-        <h1>Test the strategy. Research the stock.</h1>
-        <p className="lede">
-          A backtesting engine and an equity research desk that share the same point-in-time data.
-        </p>
-        <div className="columns">
-          <FeatureList title="Quant" features={QUANT} />
-          <FeatureList title="Research" features={RESEARCH} />
-        </div>
+        <Routes>
+          <Route index element={<Overview />} />
+          <Route path="backtests" element={<BacktestsPage />} />
+          <Route path="backtests/:id" element={<ReportPage />} />
+          <Route path="*" element={<h1>Page not found</h1>} />
+        </Routes>
       </main>
     </div>
+  );
+}
+
+function Overview() {
+  return (
+    <>
+      <h1>Test the strategy. Research the stock.</h1>
+      <p className="lede">
+        A backtesting engine and an equity research desk that share the same point-in-time data.
+      </p>
+      <div className="columns">
+        <FeatureList title="Quant" features={QUANT} />
+        <FeatureList title="Research" features={RESEARCH} />
+      </div>
+    </>
   );
 }
 
@@ -60,11 +84,17 @@ function NavGroup({ title, features }: { title: string; features: Feature[] }) {
   return (
     <div className="nav-group">
       <div className="nav-title">{title}</div>
-      {features.map((feature) => (
-        <span key={feature.name} className="nav-item" aria-disabled="true">
-          {feature.name}
-        </span>
-      ))}
+      {features.map((feature) =>
+        feature.path ? (
+          <NavLink key={feature.name} className="nav-item" to={feature.path}>
+            {feature.name}
+          </NavLink>
+        ) : (
+          <span key={feature.name} className="nav-item" aria-disabled="true">
+            {feature.name}
+          </span>
+        ),
+      )}
     </div>
   );
 }
@@ -73,14 +103,18 @@ function FeatureList({ title, features }: { title: string; features: Feature[] }
   return (
     <section>
       <h2>{title}</h2>
-      <ul>
+      <ul className="features">
         {features.map((feature) => (
           <li key={feature.name}>
             <div>
               <div className="feature-name">{feature.name}</div>
               <div className="feature-summary">{feature.summary}</div>
             </div>
-            <span className="phase">Phase {feature.phase}</span>
+            {feature.path ? (
+              <Link to={feature.path}>Open</Link>
+            ) : (
+              <span className="phase">Phase {feature.phase}</span>
+            )}
           </li>
         ))}
       </ul>

@@ -10,7 +10,7 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 1 | Project skeleton | Done, 2026-12-02 |
 | 2 | Data layer: prices, SEC fundamentals, local cache | Done, 2026-12-02 |
 | 3 | Backtester core | Done, 2026-12-02 |
-| 4 | Strategy report and speed benchmarks | Not started |
+| 4 | Strategy report and speed benchmarks | Done, 2026-12-02 |
 | 5 | Web UI for backtesting | Not started |
 | 6 | Validation tools | Not started |
 | 7 | Forward testing and paper portfolios | Not started |
@@ -21,6 +21,69 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 12 | Sector reports and export | Not started |
 | 13 | AI context section (optional) | Not started |
 | 14 | Polish and research write-ups | Not started |
+
+## Phase 4: Strategy report and speed benchmarks (2026-12-02)
+
+Every backtest now saves a full report that you can read in the web app. Backtests still start
+from the command line; running them in the browser is Phase 5.
+
+### Added
+
+**Reports**
+- Metrics for the strategy and SPY: return, volatility, Sharpe, Sortino, Calmar and worst fall,
+  plus beta and correlation.
+- Factor attribution: how much of the return comes from the market, size, value,
+  profitability, investment and momentum, and how much is left over (alpha). The data is the
+  free Ken French library, downloaded by `make data`.
+- Profit by ticker, win rate, turnover, exposure and costs.
+- Reports are saved in `storage/reports/` with a CSV of every trade. `--no-save` skips this.
+
+**Web app**
+- A Backtests page listing saved reports.
+- A report page with zoomable account value (linear or log) and drawdown charts, a monthly
+  returns heatmap, factor loadings with their uncertainty, trades and the strategy's code.
+
+**Speed benchmark**
+- `make benchmark` runs the same strategies in Tearsheet and backtrader. Tearsheet was 3x
+  faster on one stock, 127x on 50 and 270x on 500. The README has the timings.
+
+### Checked
+- backtrader, an independent engine, gives the same account value every day to about 15 digits
+  in all three benchmark strategies. Splits, dividends and shorts aren't part of that comparison.
+- The factor regression matches the statsmodels library.
+- Each ticker's profit, less borrowing costs, adds up exactly to the change in account value.
+- The report page was opened in Chrome, including hovering, the log scale and a phone-sized
+  window.
+
+### Fixed after first use
+- Chrome showed "400 Bad Request" when other projects on `localhost` had left a lot of cookies.
+  The web server now accepts much larger requests and ignores cookies.
+
+### Fixed in a bug hunt
+This covered Phases 2 to 4, using about 50 large companies and 400 randomly generated markets.
+- **Crash:** `make backtest STRATEGY=earnings_yield` failed without a start date, because it began
+  before SPY's prices did. Backtests now wait until the financials they need have been reported.
+  A benchmark that doesn't cover the whole period is left out, with a warning.
+- **Out-of-date prices:** a stock updated a few days before the others was treated as delisted
+  and sold. Backtests now stop on the last day all of them have prices, and say so. This
+  applies to gaps of up to 14 days.
+- **Wrong share counts,** and so wrong market caps, from three causes: typing errors in filings
+  (such as Oracle and AMD), splits counted twice (Netflix and Nike), and spin-offs recorded as
+  splits (Abbott and Honeywell). Counts are now checked against each other, and left blank if
+  they disagree.
+- **Missing financials:** added tags for net income (such as Target and AbbVie) and for the revenue
+  of banks, utilities and real estate companies.
+- **Profit by ticker** could fail to add up when a day had an opening price but no close. The
+  data layer already blocks such days, so saved reports weren't affected by this one.
+
+Reports that use market cap or financials should be run again, as their results may change.
+
+Still incomplete: revenue is missing on 41% of days checked for Wells Fargo and 14% for Goldman
+Sachs. Visa has no usable share count, and Berkshire Hathaway's B shares rarely do. Honeywell's
+market cap may be wrong for a few weeks around its June 2026 spin-off and reverse split.
+
+### Tests
+- 269 backend tests, up from 237, and 11 frontend tests, up from 3.
 
 ## Phase 3: Backtester core (2026-12-02)
 

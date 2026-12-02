@@ -4,8 +4,11 @@ A backtesting engine and an equity research platform that share the same point-i
 data. In quant finance, a tearsheet summarises a strategy; in equity research, it
 summarises a company. This project produces both.
 
-> **Status: early development.** The data layer and backtest engine work from the command
-> line. The web app is still a shell. See the [changelog](CHANGELOG.md).
+> **Status: early development.** You can backtest strategies from the command line and read
+> the reports in the web app. The research side isn't built yet. See the
+> [changelog](CHANGELOG.md).
+
+![A strategy report: account value against SPY on a log scale](docs/images/report.png)
 
 ## What it will do
 
@@ -42,6 +45,10 @@ make data TICKERS="SPY"
 make backtest STRATEGY=trend_spy ARGS="--start 2005-01-01"
 ```
 
+This prints a summary and saves a full report. To read it, start the app with
+`docker compose up --build` and open <http://localhost:8080/backtests>. Reports include
+drawdowns, monthly returns, trades, and a regression on the Fama-French factors plus momentum.
+
 Prices come from Yahoo Finance and are cached in `storage/`. Backtests read only the cache.
 
 Company financials come from the SEC, which requires a contact. Copy `.env.example` to `.env`
@@ -71,6 +78,21 @@ class SectorMomentum(Strategy):
 ```
 
 More examples are in [strategies](strategies).
+
+## Speed
+
+The same strategies in Tearsheet and [backtrader](https://www.backtrader.com), with every daily
+account value matching to about 15 digits:
+
+| Strategy | Stocks x days | backtrader | Tearsheet | Speed-up |
+|---|---|---|---|---|
+| Moving average crossover, bar by bar | 1 x 5,040 | 0.15s | 0.049s | 3x |
+| Monthly momentum, bar by bar | 50 x 2,520 | 2.56s | 0.020s | 127x |
+| Monthly momentum, bar by bar | 500 x 2,520 | 26.67s | 0.099s | 270x |
+
+Measured on an Apple M3 Pro with Python 3.13.18 and backtrader 1.9.78.123, taking the median of
+3 backtrader and 9 Tearsheet runs. Startup and data loading are excluded. Reproduce it with
+`make benchmark`, and see the [method and caveats](docs/decisions/0004-strategy-report.md#benchmark-method).
 
 ## Layout
 

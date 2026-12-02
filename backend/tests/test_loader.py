@@ -15,9 +15,9 @@ from tests.test_prices import price_frame
 
 @pytest.fixture
 def cache(tmp_path: Path) -> Cache:
-    """OLD has 20 bars from 1 January 2024. NEW starts 5 bars later and ends 5 bars earlier."""
+    """OLD has 40 bars from 1 January 2024. NEW starts 5 bars later and stops after 10."""
     cache = Cache(tmp_path)
-    cache.write_prices("OLD", price_frame([float(i) for i in range(1, 21)]))
+    cache.write_prices("OLD", price_frame([float(i) for i in range(1, 41)]))
     cache.write_prices("NEW", price_frame([50.0] * 10, start="2024-01-08"))
     return cache
 
@@ -25,7 +25,7 @@ def cache(tmp_path: Path) -> Cache:
 def test_tickers_are_aligned_on_dates(cache: Cache) -> None:
     market = load_market(cache, ["NEW", "OLD"], start=date(2024, 1, 1))
     assert market.tickers == ("NEW", "OLD")
-    assert len(market.dates) == 20
+    assert len(market.dates) == 40
     assert np.isnan(market.close[:5, 0]).all()
     assert (market.close[5:15, 0] == 50).all()
     assert np.isnan(market.close[15:, 0]).all()
@@ -62,6 +62,13 @@ def test_end_date_is_inclusive(cache: Cache) -> None:
     assert str(market.dates[-1]) == "2024-01-10"
 
 
+def test_recently_updated_tickers_do_not_make_others_look_delisted(cache: Cache) -> None:
+    cache.write_prices("LATE", price_frame([5.0] * 37))  # Three bars behind OLD.
+    market = load_market(cache, ["OLD", "LATE"])
+    assert len(market.dates) == 37
+    assert np.isfinite(market.close).all()
+
+
 def test_splits(cache: Cache) -> None:
     frame = price_frame([10, 5, 5])
     frame.loc[1, "split"] = 2.0
@@ -77,7 +84,7 @@ def test_splits(cache: Cache) -> None:
         ({"tickers": ["OLD"], "end": date(2020, 1, 1)}, "no cached prices before"),
         ({"tickers": ["OLD", "NEW"], "end": date(2024, 1, 3)}, "Some tickers have no prices"),
         ({"tickers": ["OLD"], "start": date(2030, 1, 1)}, "enough price history"),
-        ({"tickers": ["OLD"], "warmup": 20}, "enough price history"),
+        ({"tickers": ["OLD"], "warmup": 40}, "enough price history"),
     ],
 )
 def test_bad_requests(cache: Cache, arguments: dict[str, object], message: str) -> None:
@@ -110,3 +117,16 @@ def test_market_cap_is_steady_through_a_split(cache: Cache) -> None:
     market = load_market(cache, ["CO"], fundamentals=["market_cap", "shares_outstanding"])
     assert (market.extra["market_cap"] == 100_000).all()
     assert market.extra["shares_outstanding"][:, 0].tolist() == [1000] * 5 + [4000] * 5
+
+
+def test_default_start_waits_for_fundamentals(cache: Cache) -> None:
+    cache.write_companies({"OLD": 1})
+    facts = {
+        "tag": ["Assets"], "unit": ["USD"], "start": [pd.NaT],
+        "end": [pd.Timestamp("2023-12-31")], "value": [5.0], "filed": [pd.Timestamp("2024-01-15")],
+    }  # fmt: skip
+    cache.write_facts(1, pd.DataFrame(facts))
+    # `revenue` is never reported, so it can't be waited for.
+    market = load_market(cache, ["OLD"], warmup=2, fundamentals=["total_assets", "revenue"])
+    assert str(market.dates[market.first_bar]) == "2024-01-16"
+    assert market.first_bar == 2

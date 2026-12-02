@@ -1,4 +1,4 @@
-.PHONY: setup data backtest api web check coverage up
+.PHONY: setup data backtest benchmark api web check coverage up
 
 ENV_FILE = $(if $(wildcard .env),--env-file ../.env)
 
@@ -11,6 +11,9 @@ data: ## Download data, e.g. make data TICKERS="SPY AAPL"
 
 backtest: ## Run a strategy, e.g. make backtest STRATEGY=trend_spy ARGS="--start 2010-01-01"
 	cd backend && uv run $(ENV_FILE) tearsheet backtest ../strategies/$(STRATEGY).py $(ARGS)
+
+benchmark: ## Compare speed and results with backtrader (takes a few minutes)
+	cd backend && uv run --group benchmark python ../benchmarks/compare.py
 
 api: ## Run the API with reload on http://localhost:8000
 	cd backend && uv run $(ENV_FILE) uvicorn --factory tearsheet.api.app:create_app --reload --reload-dir src

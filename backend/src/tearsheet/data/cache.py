@@ -102,6 +102,17 @@ class Cache:
             list(tags),
         )
 
+    def write_factors(self, factors: pd.DataFrame) -> None:
+        """Store daily factor returns."""
+        _write_parquet(factors, self.root / "factors.parquet")
+
+    def read_factors(self) -> pd.DataFrame | None:
+        """Return daily factor returns indexed by date, or None if never downloaded."""
+        path = self.root / "factors.parquet"
+        if not path.exists():
+            return None
+        return _query("SELECT * FROM read_parquet(?) ORDER BY date", str(path)).set_index("date")
+
     def _company_path(self) -> Path:
         return self.root / "companies.json"
 

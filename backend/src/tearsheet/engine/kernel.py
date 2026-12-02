@@ -221,7 +221,7 @@ def step(
                     continue
                 if kind[i] == WEIGHT and value[i] == 0.0 and position[i] == 0.0:
                     continue
-                if not np.isfinite(bars.fill[t, i]):
+                if not np.isfinite(bars.fill[t, i]) or t > bars.last_valid[i]:
                     if events[i] == 0:
                         events[i] = 1
                     continue

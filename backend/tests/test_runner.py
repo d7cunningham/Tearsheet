@@ -134,5 +134,5 @@ def test_background_processes_are_stopped() -> None:
 
 def test_example_strategies_load() -> None:
     folder = Path(__file__).parents[2] / "strategies"
-    names = {describe_strategy(path.read_text()).name for path in folder.glob("*.py")}
-    assert names == {"TrendSpy", "SectorMomentum", "EarningsYield"}
+    for name in ("trend_spy", "sector_momentum", "earnings_yield"):
+        assert describe_strategy((folder / f"{name}.py").read_text()).universe

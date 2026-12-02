@@ -178,4 +178,4 @@ def test_wrongly_shaped_weights() -> None:
 def test_last_day_signal_is_reported_as_an_open_order() -> None:
     weights = np.array([[0.0], [0.0], [1.0]])
     result = run_weights(weights, make_market([[10]] * 3), FREE, "on_change")
-    assert result.open_orders == {"A": "target weight 1.0000"}
+    assert result.open_orders == {"A": "move to 100.0% of the account"}

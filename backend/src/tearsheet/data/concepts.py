@@ -27,6 +27,11 @@ CONCEPTS: dict[str, Concept] = {
         "flow",
         (
             "Revenues",
+            "RevenuesNetOfInterestExpense",  # Banks
+            "RegulatedAndUnregulatedOperatingRevenue",  # Utilities
+            "RealEstateRevenueNet",
+            "RevenuesExcludingInterestAndDividends",
+            # These can leave out leases, interest and other income, so totals come first.
             "RevenueFromContractWithCustomerExcludingAssessedTax",
             "RevenueFromContractWithCustomerIncludingAssessedTax",
             "SalesRevenueNet",
@@ -38,7 +43,9 @@ CONCEPTS: dict[str, Concept] = {
     ),
     "gross_profit": Concept("flow", ("GrossProfit",)),
     "operating_income": Concept("flow", ("OperatingIncomeLoss",)),
-    "net_income": Concept("flow", ("NetIncomeLoss", "ProfitLoss")),
+    "net_income": Concept(
+        "flow", ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLoss")
+    ),
     "research_and_development": Concept("flow", ("ResearchAndDevelopmentExpense",)),
     "interest_expense": Concept("flow", ("InterestExpense", "InterestExpenseNonoperating")),
     "income_tax": Concept("flow", ("IncomeTaxExpenseBenefit",)),

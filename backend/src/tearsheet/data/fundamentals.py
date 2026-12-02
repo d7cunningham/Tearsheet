@@ -9,6 +9,7 @@ from bisect import bisect_left
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
+from fractions import Fraction
 
 import numpy as np
 import numpy.typing as npt
@@ -111,17 +112,27 @@ class Fundamentals:
         A count from before a stock split must be scaled before it is multiplied by a price
         from after it. `splits` holds (effective date, new shares per old share).
 
-        The cover-page count is preferred. Companies with several share classes usually lack
-        a single one, so balance sheet and then weighted diluted counts are fallbacks.
+        Filings contain typing errors: Oracle once reported 4.8 quadrillion shares. So a count
+        is only used if a second source roughly agrees, when there is one. The cover page is
+        preferred. Companies with several share classes usually lack a single cover count, and
+        the balance sheet or diluted average steps in.
         """
-        cover = _freshest([_latest_instant(self._known(COVER_PAGE_SHARES, as_of))], as_of)
-        if cover:
-            return _apply_splits(cover, cover.period_end, as_of, splits)
-        # Accounting rules require these two to reflect splits up to the filing date already.
+        covers = sorted(self._known(COVER_PAGE_SHARES, as_of), key=lambda fact: fact.end)
         balance = _latest_instant(self._known(BALANCE_SHEET_SHARES, as_of))
         diluted = _latest_period(self._known(DILUTED_SHARES, as_of))
-        value = _freshest([balance, diluted], as_of)
-        return _apply_splits(value, value.filed, as_of, splits) if value else None
+        others = sorted((v for v in (balance, diluted) if v), key=lambda v: v.period_end)
+        ranked = [_latest_period(covers[-1:]), *reversed(others), _latest_period(covers[-2:-1])]
+        # Reports filed after a split use the new share count, even for earlier dates.
+        counts = [
+            _apply_splits(value, as_of, splits)
+            for value in ranked
+            if value and value.value > 0 and as_of - value.period_end <= MAX_AGE
+        ]
+        if len(counts) == 1:
+            return counts[0]
+        return next(
+            (c for c in counts if any(_agree(c, other) for other in counts if other is not c)), None
+        )
 
     def daily(
         self, item: str, dates: Sequence[date], splits: Sequence[tuple[date, float]] = ()
@@ -217,11 +228,23 @@ def _freshest(values: Iterable[Value | None], as_of: date) -> Value | None:
     return max(current, key=lambda v: v.period_end, default=None)
 
 
-def _apply_splits(
-    value: Value, counted_on: date, as_of: date, splits: Sequence[tuple[date, float]]
-) -> Value:
+def _agree(a: Value, b: Value) -> bool:
+    """Whether two share counts are close enough. Mergers can raise one by over half."""
+    return max(a.value, b.value) <= 1.8 * min(a.value, b.value)
+
+
+def _apply_splits(value: Value, as_of: date, splits: Sequence[tuple[date, float]]) -> Value:
     factor = 1.0
     for day, ratio in splits:
-        if counted_on < day <= as_of:
+        if value.filed < day <= as_of and _is_share_split(ratio):
             factor *= ratio
     return Value(value.value * factor, value.period_end, value.filed)
+
+
+def _is_share_split(ratio: float) -> bool:
+    """Whether a price adjustment was a real split, such as 4-for-1 or 3-for-2.
+
+    Yahoo also records spin-offs as splits, with ratios like 2.0842. Those change the price
+    but not the number of shares.
+    """
+    return abs(ratio - float(Fraction(ratio).limit_denominator(20))) < 1e-4 * ratio

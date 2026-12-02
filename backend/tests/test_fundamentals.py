@@ -100,25 +100,45 @@ def test_unknown_item() -> None:
 SPLITS = [(date(2023, 6, 1), 4.0)]
 
 
-def test_cover_page_shares_are_scaled_by_later_splits() -> None:
-    source = company(
-        ("EntityCommonStockSharesOutstanding", "shares", None, "2023-04-20", 100, "2023-05-01")
-    )
-    before = source.shares_outstanding(date(2023, 5, 31), SPLITS)
-    after = source.shares_outstanding(date(2023, 6, 1), SPLITS)
-    assert before is not None
-    assert after is not None
-    assert (before.value, after.value) == (100, 400)
+def shares(
+    as_of: str, *counts: tuple[str, str, float, str], splits: list[tuple[date, float]] = SPLITS
+) -> float | None:
+    """Look up shares from (tag, period end, count, filed) rows."""
+    source = company(*((tag, "shares", None, end, n, filed) for tag, end, n, filed in counts))
+    found = source.shares_outstanding(date.fromisoformat(as_of), splits)
+    return found.value if found else None
 
 
-def test_balance_sheet_shares_already_reflect_splits_before_filing() -> None:
-    # The period ended before the split but the report came after, so it was restated.
-    source = company(
-        ("CommonStockSharesOutstanding", "shares", None, "2023-05-31", 400, "2023-07-01")
-    )
-    shares = source.shares_outstanding(date(2023, 7, 2), SPLITS)
-    assert shares is not None
-    assert shares.value == 400
+COVER = "EntityCommonStockSharesOutstanding"
+BALANCE = "CommonStockSharesOutstanding"
+
+
+def test_shares_are_scaled_by_splits_after_filing() -> None:
+    count = (COVER, "2023-04-20", 100.0, "2023-05-01")
+    assert shares("2023-05-31", count) == 100
+    assert shares("2023-06-01", count) == 400
+
+
+def test_shares_filed_after_a_split_already_reflect_it() -> None:
+    """Netflix's July 2015 report gave a post-split count dated before the split."""
+    assert shares("2023-07-02", (COVER, "2023-05-31", 400.0, "2023-07-01")) == 400
+
+
+def test_spin_offs_do_not_change_the_share_count() -> None:
+    """Yahoo records Abbott's spin-off of AbbVie as a 2.0842-for-1 split."""
+    count = (COVER, "2012-09-30", 100.0, "2012-11-07")
+    assert shares("2013-01-03", count, splits=[(date(2013, 1, 2), 2.084201750729471)]) == 100
+    assert shares("2013-01-03", count, splits=[(date(2013, 1, 2), 1.5)]) == 150
+
+
+def test_mistyped_share_counts_are_ignored() -> None:
+    previous = (COVER, "2023-01-20", 98.0, "2023-02-01")
+    typo = (COVER, "2023-04-20", 100e6, "2023-05-01")
+    balance = (BALANCE, "2023-03-31", 101.0, "2023-05-01")
+    assert shares("2023-05-02", previous, typo, balance) == 101
+    assert shares("2023-05-02", previous, typo) is None  # No way to tell which is right.
+    # A merger that adds half as many shares again is believed.
+    assert shares("2023-05-02", previous, (COVER, "2023-04-20", 150.0, "2023-05-01")) == 150
 
 
 def test_daily_series_matches_individual_lookups() -> None:
@@ -191,9 +211,9 @@ def test_diluted_shares_are_the_last_resort() -> None:
         (tag, "shares", "2022-01-01", "2022-12-31", 90, "2023-02-15"),
         (tag, "shares", "2022-10-01", "2022-12-31", 95, "2023-02-15"),
     )
-    shares = source.shares_outstanding(date(2023, 3, 1), [])
-    assert shares is not None
-    assert shares.value == 95  # The quarter is more recent than the full-year average.
+    found = source.shares_outstanding(date(2023, 3, 1), [])
+    assert found is not None
+    assert found.value == 95  # The quarter is more recent than the full-year average.
     assert company(*HISTORY).shares_outstanding(date(2024, 3, 1), []) is None
 
 

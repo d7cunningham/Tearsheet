@@ -65,10 +65,10 @@ class Market:
 
     @cached_property
     def last_close(self) -> Matrix:
-        """Close prices with gaps filled by the previous close."""
+        """Close prices with gaps filled by the previous close, adjusted for any split."""
         filled = self.close.copy()
         for t in range(1, len(filled)):
-            filled[t] = np.where(np.isnan(filled[t]), filled[t - 1], filled[t])
+            filled[t] = np.where(np.isnan(filled[t]), filled[t - 1] / self.split[t], filled[t])
         return filled
 
     @cached_property

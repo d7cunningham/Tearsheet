@@ -6,11 +6,12 @@ import time
 from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from tearsheet.analytics.summary import Summary, summarise
+from tearsheet.analytics.report import Benchmark, build_report
 from tearsheet.config import get_settings
 from tearsheet.data.cache import Cache
 from tearsheet.data.concepts import CONCEPTS
@@ -19,12 +20,13 @@ from tearsheet.data.errors import DataError
 from tearsheet.data.loader import load_fundamentals, load_market, load_splits
 from tearsheet.data.prices import NEW_YORK
 from tearsheet.data.tickers import normalise_ticker
-from tearsheet.data.update import Update, update_fundamentals, update_prices
+from tearsheet.data.update import Update, update_factors, update_fundamentals, update_prices
 from tearsheet.data.yahoo import YahooPrices
 from tearsheet.engine.config import BacktestConfig, Costs
 from tearsheet.engine.errors import EngineError
 from tearsheet.engine.market import Market
 from tearsheet.engine.runner import describe_strategy, run_strategy
+from tearsheet.reports import ReportStore
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -45,9 +47,11 @@ def _parser() -> argparse.ArgumentParser:
 
     data = commands.add_parser("data", help="download and inspect cached data")
     actions = data.add_subparsers(required=True, metavar="ACTION")
-    update = actions.add_parser("update", help="download prices and SEC financials")
+    update = actions.add_parser("update", help="download prices, SEC financials and factors")
     update.add_argument("tickers", nargs="+", metavar="TICKER")
-    update.add_argument("--prices-only", action="store_true", help="skip SEC financials")
+    update.add_argument(
+        "--prices-only", action="store_true", help="skip SEC financials and factors"
+    )
     update.set_defaults(handler=_update)
     status = actions.add_parser("status", help="list cached prices")
     status.set_defaults(handler=_status)
@@ -70,6 +74,7 @@ def _parser() -> argparse.ArgumentParser:
     backtest.add_argument("--spread-bps", type=float, default=costs.spread_bps)
     backtest.add_argument("--slippage-bps", type=float, default=costs.slippage_bps)
     backtest.add_argument("--benchmark", default="SPY", metavar="TICKER")
+    backtest.add_argument("--no-save", action="store_true", help="don't save a report")
     backtest.set_defaults(handler=_backtest)
     return parser
 
@@ -78,6 +83,8 @@ def _update(args: argparse.Namespace, cache: Cache) -> int:
     results = update_prices(cache, YahooPrices(), args.tickers)
     _print_updates(results)
     if not args.prices_only:
+        results.append(update_factors(cache))
+        _print_updates(results[-1:])
         agent = get_settings().sec_user_agent
         if agent:
             financials = update_fundamentals(cache, EdgarClient(agent), args.tickers)
@@ -146,28 +153,84 @@ def _backtest(args: argparse.Namespace, cache: Cache) -> int:
     result = run_strategy(source, market, config)
     elapsed = time.perf_counter() - began
 
-    curve = result.equity_curve
-    days = pd.DatetimeIndex(curve.index)
-    print(f"{info.name}, {days[0].date()} to {days[-1].date()}\n")
-    rows = [("Strategy", summarise(curve))]
-    if cache.has_prices(normalise_ticker(args.benchmark)):
-        rows.append((args.benchmark.upper(), _benchmark(cache, args.benchmark, curve)))
-    print(f"{'':<12}{'total':>10}{'per year':>10}{'worst drop':>12}")
-    for name, s in rows:
-        print(f"{name:<12}{s.total_return:>10.1%}{s.annual_return:>10.1%}{s.max_drawdown:>12.1%}")
-    print(f"\nFinal value  ${curve.iloc[-1]:,.2f} from ${config.initial_cash:,.2f}")
-    print(f"Trades       {len(result.trades):,}")
-    print(f"Costs        ${result.trades['cost'].sum() + result.financing:,.2f}")
+    benchmark, notes = _benchmark(cache, normalise_ticker(args.benchmark), result.equity_curve)
+    report = build_report(
+        info.name,
+        source,
+        result,
+        market,
+        benchmark,
+        cache.read_factors(),
+        [*_out_of_date(cache, market, args.end), *notes, *_missing_fundamentals(market)],
+    )
+    _print_report(report)
     print(f"Run time     {elapsed:.2f}s, including process startup")
-    if result.open_orders:
-        print("\nOrders for the next bar, after the data ends:")
-        for ticker, order in result.open_orders.items():
-            print(f"  {ticker}: {order}")
-    for warning in (*_missing_fundamentals(market), *result.warnings):
-        print(f"\nWarning: {warning}")
     if result.logs:
         print(f"\nStrategy output:\n{result.logs}")
+    if not args.no_save:
+        report_id = ReportStore(get_settings().storage_dir).save(report, result.trades)
+        print(f"\nFull report: http://localhost:8080/backtests/{report_id}")
+        print("(Start the app first with: docker compose up)")
     return 0
+
+
+def _print_report(report: dict[str, Any]) -> None:
+    print(f"{report['name']}, {report['start']} to {report['end']}\n")
+    rows = [("Strategy", report["metrics"])]
+    if report["benchmark"]:
+        rows.append((report["benchmark"]["ticker"], report["benchmark"]["metrics"]))
+    print(f"{'':<12}{'total':>10}{'per year':>10}{'worst drop':>12}{'Sharpe':>8}")
+    for name, m in rows:
+        sharpe = "-" if m["sharpe"] is None else f"{m['sharpe']:.2f}"
+        print(
+            f"{name:<12}{m['total_return']:>10.1%}{m['annual_return']:>10.1%}"
+            f"{m['max_drawdown']['depth']:>12.1%}{sharpe:>8}"
+        )
+    activity = report["activity"]
+    initial = report["settings"]["initial_cash"]
+    print(f"\nFinal value  ${report['series']['equity'][-1]:,.0f} from ${initial:,.0f}")
+    print(f"Trades       {activity['trades']:,}")
+    print(f"Costs        ${activity['costs'] + activity['financing']:,.0f}")
+    if report["attribution"]:
+        alpha = report["attribution"]["alpha"]
+        print(f"Alpha        {alpha['value']:.1%} a year (t-stat {alpha['t_stat']:.1f})")
+    if report["open_orders"]:
+        print("\nOrders for the next bar, after the data ends:")
+        for name, order in report["open_orders"].items():
+            print(f"  {name}: {order}")
+    for warning in report["warnings"]:
+        print(f"\nWarning: {warning}")
+
+
+def _benchmark(cache: Cache, ticker: str, curve: pd.Series) -> tuple[Benchmark | None, list[str]]:
+    """Return the value of holding one ticker with dividends reinvested.
+
+    A benchmark that doesn't cover the whole backtest would make the comparison wrong, so it is
+    left out with an explanation.
+    """
+    if not cache.has_prices(ticker):
+        return None, [f"No {ticker} comparison. Run: make data TICKERS={ticker}"]
+    market = load_market(cache, [ticker])
+    dates = pd.DatetimeIndex(market.dates)
+    if dates[0] > curve.index[0]:
+        return None, [f"No {ticker} comparison, as its prices only start on {dates[0].date()}."]
+    if dates[-1] < curve.index[-1]:
+        return None, [
+            f"No {ticker} comparison, as its prices end on {dates[-1].date()}. "
+            f"Run: make data TICKERS={ticker}"
+        ]
+    values = (market.last_close * market.return_factor)[:, 0]
+    return Benchmark(ticker, pd.Series(values, index=dates)), []
+
+
+def _out_of_date(cache: Cache, market: Market, end: date | None) -> list[str]:
+    """Explain why a backtest stops early when some tickers have newer prices than others."""
+    last = pd.Timestamp(market.dates[-1])
+    cached = cache.price_summary().set_index("ticker")["last"].reindex(list(market.tickers))
+    if end is not None or not (cached > last).any():
+        return []
+    behind = cached[cached == last].index.tolist()
+    return [f"Stopped on {last.date()}, the last day with prices for {', '.join(behind)}."]
 
 
 def _missing_fundamentals(market: Market) -> list[str]:
@@ -176,20 +239,11 @@ def _missing_fundamentals(market: Market) -> list[str]:
     messages = []
     for item, values in market.extra.items():
         missing = priced & np.isnan(values[market.first_bar :])
-        for i, ticker in enumerate(market.tickers):
-            share = missing[:, i].sum() / max(1, priced[:, i].sum())
-            if share > 0.1:
-                messages.append(f"{ticker} has no {item} on {share:.0%} of its trading days.")
+        share = missing.sum(axis=0) / np.maximum(1, priced.sum(axis=0))
+        gaps = [f"{t} ({s:.0%})" for t, s in zip(market.tickers, share, strict=True) if s > 0.1]
+        if gaps:
+            messages.append(f"{item} is missing on many trading days for {', '.join(gaps)}.")
     return messages
-
-
-def _benchmark(cache: Cache, ticker: str, curve: pd.Series) -> Summary:
-    """Summarise holding one ticker with dividends reinvested, over the same days."""
-    market = load_market(cache, [ticker])
-    index = pd.Series(
-        (market.last_close * market.return_factor)[:, 0], index=pd.DatetimeIndex(market.dates)
-    )
-    return summarise(index.reindex(curve.index, method="ffill").dropna())
 
 
 if __name__ == "__main__":

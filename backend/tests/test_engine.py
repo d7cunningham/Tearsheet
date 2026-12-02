@@ -287,7 +287,7 @@ def test_warmup_bars_are_visible_but_not_traded() -> None:
 
 def test_orders_on_the_last_bar_are_reported() -> None:
     result = run(BuyAndHold, make_market(close=[[10]]), FREE)
-    assert result.open_orders == {"A": "target weight 1.0000"}
+    assert result.open_orders == {"A": "move to 100.0% of the account"}
     assert result.trades.empty
 
 

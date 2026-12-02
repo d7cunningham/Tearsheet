@@ -16,6 +16,8 @@ from tearsheet.engine.market import MARKET_FIELDS, Market
 
 SHARES = "shares_outstanding"
 MARKET_CAP = "market_cap"
+_UPDATE_GAP = pd.Timedelta(days=14)
+
 ITEMS = (*CONCEPTS, SHARES, MARKET_CAP)
 
 
@@ -50,7 +52,11 @@ def load_market(
     """Build a market from cached data.
 
     Trading starts at the first bar on or after `start` that has `warmup` bars before it.
-    Without a `start`, it begins once every ticker has that much history.
+    Without a `start`, it begins once every ticker has that much history, and has reported any
+    requested fundamentals.
+
+    If some tickers were updated a few days later than others, all of them end on the last day
+    they share. Otherwise the older ones would look as if they had been delisted.
     """
     names = [normalise_ticker(ticker) for ticker in tickers]
     if len(set(names)) != len(names):
@@ -64,6 +70,9 @@ def load_market(
         prices = prices[prices["date"] <= pd.Timestamp(end)]
     if prices.empty:
         raise DataError("There are no cached prices before the end date")
+    ends = prices.groupby("ticker")["date"].max()
+    recent = ends[ends >= ends.max() - _UPDATE_GAP]
+    prices = prices[prices["date"] <= recent.min()]
     dates = pd.DatetimeIndex(prices["date"].unique()).sort_values()
 
     if start is None:
@@ -97,6 +106,14 @@ def load_market(
                 if item == MARKET_CAP:
                     values = values * matrices["close"][:, column]
                 extra[item][:, column] = values
+
+    if start is None and fundamentals:
+        reported = np.concatenate([np.isfinite(values) for values in extra.values()], axis=1)
+        reported = reported[:, reported.any(axis=0)]  # Ignore what is never available.
+        skip = max(0, int(reported.argmax(axis=0).max(initial=0)) - warmup)
+        dates = dates[skip:]
+        matrices = {name: values[skip:] for name, values in matrices.items()}
+        extra = {name: values[skip:] for name, values in extra.items()}
 
     return Market(
         dates=dates.to_numpy().astype("datetime64[D]"),

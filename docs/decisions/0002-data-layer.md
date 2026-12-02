@@ -22,9 +22,15 @@ the original, each with its own filing date. Lookups use the version that was pu
 year.** Cash flow statements in 10-Qs only give year-to-date figures, so adding up four
 quarters doesn't work for them.
 
-**Adjust share counts for splits between the count and the price.** Cover-page counts are
-scaled by splits after the count date. Balance sheet and weighted average counts already
-reflect splits up to the filing date, as accounting rules require.
+**Adjust share counts for splits after the filing date.** Filings made after a split normally
+give post-split counts, even when the count is dated before it, as Netflix's did in July 2015.
+Yahoo also records some spin-offs as splits, such as 2.0842-for-1 for Abbott. Only simple ratios
+like 4-for-1 or 3-for-2 change the share count.
+
+**Check share counts against each other.** Filings contain typing errors, some by a factor of a
+thousand or more. A count is used only if another one (cover page, balance sheet, diluted average
+or the previous cover page) is within 1.8 times of it. If none agree, the answer is blank. A
+company that reports only one count is taken at its word.
 
 **Join filing histories when a company changes its SEC number.** A reorganisation under a new
 parent gives the ticker a new company number and leaves earlier filings under the old one.
@@ -47,5 +53,9 @@ means updates are atomic and can't block each other.
 - A ticker reused by a different company isn't detected.
 - Companies with several share classes are valued as if every share traded at the price of
   the chosen ticker. This is close for Alphabet and wrong for Berkshire Hathaway's B shares.
+- Visa has no usable share count, so it has no market cap. Berkshire's B shares rarely have one.
+- Honeywell's market cap may be wrong for a few weeks around its June 2026 spin-off and reverse
+  split.
 - XBRL data starts around 2009 to 2011, depending on the company.
-- The tag list covers common cases. Banks and insurers will have gaps.
+- The tag list covers common cases. Banks and insurers still have gaps, such as Wells
+  Fargo's revenue.

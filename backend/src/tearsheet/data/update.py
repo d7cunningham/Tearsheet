@@ -9,6 +9,7 @@ import pandas as pd
 from tearsheet.data.cache import Cache
 from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError, NoFundamentalsError
+from tearsheet.data.factors import fetch_factors
 from tearsheet.data.prices import PriceProvider, clean_prices
 from tearsheet.data.successions import PREDECESSORS, join_histories
 from tearsheet.data.tickers import normalise_ticker
@@ -68,6 +69,16 @@ def update_fundamentals(cache: Cache, client: EdgarClient, tickers: Sequence[str
         except DataError as error:
             results.append(Update(raw, "financials", False, str(error)))
     return results
+
+
+def update_factors(cache: Cache) -> Update:
+    """Refresh the factor returns used for attribution and the risk-free rate."""
+    try:
+        factors = fetch_factors()
+    except DataError as error:
+        return Update("-", "factors", False, str(error))
+    cache.write_factors(factors)
+    return Update("-", "factors", True, f"up to {factors['date'].iloc[-1].date()}")
 
 
 def _looks_incomplete(cache: Cache, ticker: str, facts: pd.DataFrame) -> bool:
