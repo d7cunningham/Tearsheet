@@ -16,5 +16,7 @@ RUN useradd --create-home --uid 1000 app && mkdir /storage && chown app /storage
 USER app
 
 ENV PATH="/app/.venv/bin:$PATH" TEARSHEET_STORAGE_DIR=/storage
+# Writable whichever user the container runs as.
+ENV HOME=/tmp NUMBA_CACHE_DIR=/tmp/numba
 EXPOSE 8000
 CMD ["uvicorn", "--factory", "tearsheet.api.app:create_app", "--host", "0.0.0.0", "--port", "8000"]

@@ -4,7 +4,8 @@ A backtesting engine and an equity research platform that share the same point-i
 data. In quant finance, a tearsheet summarises a strategy; in equity research, it
 summarises a company. This project produces both.
 
-> **Status: early development.** The project skeleton is in place. The data layer is next.
+> **Status: early development.** The data layer and backtest engine work from the command
+> line. The web app is still a shell. See the [changelog](CHANGELOG.md).
 
 ## What it will do
 
@@ -34,6 +35,43 @@ make web     # http://localhost:5173, in a second terminal
 make check   # formatting, linting, types, tests and frontend build
 ```
 
+## Run a backtest
+
+```sh
+make data TICKERS="SPY"
+make backtest STRATEGY=trend_spy ARGS="--start 2005-01-01"
+```
+
+Prices come from Yahoo Finance and are cached in `storage/`. Backtests read only the cache.
+
+Company financials come from the SEC, which requires a contact. Copy `.env.example` to `.env`
+and set `TEARSHEET_SEC_USER_AGENT`. Then you can see what was known about a company on any
+date:
+
+```sh
+make data TICKERS="AAPL"
+cd backend && uv run tearsheet financials AAPL --as-of 2015-01-28
+```
+
+A strategy is a short Python class:
+
+```python
+from tearsheet.engine.strategy import Strategy
+
+
+class SectorMomentum(Strategy):
+    universe = ["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY"]
+    schedule = "monthly"
+    warmup = 252
+
+    def on_bar(self, data, portfolio):
+        close = data.history("close", 253)
+        momentum = (close.iloc[-22] / close.iloc[0] - 1).dropna()
+        portfolio.set_weights({ticker: 1 / 3 for ticker in momentum.nlargest(3).index})
+```
+
+More examples are in [strategies](strategies).
+
 ## Layout
 
 | Path | Contents |
@@ -49,5 +87,8 @@ make check   # formatting, linting, types, tests and frontend build
 ## Known limitations
 
 - US stocks only.
-- Free data mostly lacks delisted companies, so backtests over broad universes will carry
-  survivorship bias. Results will say so where it applies.
+- Free data mostly lacks delisted companies, so backtests on individual stocks carry
+  survivorship bias.
+- Daily bars only, with no limit or stop orders.
+- More detail: [data](docs/decisions/0002-data-layer.md) and
+  [engine](docs/decisions/0003-backtest-engine.md).

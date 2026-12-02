@@ -16,10 +16,12 @@ class Settings(BaseSettings):
     a strategy process can be started with a clean environment and see no secrets.
     """
 
-    model_config = SettingsConfigDict(env_prefix="TEARSHEET_")
+    model_config = SettingsConfigDict(env_prefix="TEARSHEET_", env_ignore_empty=True)
 
     storage_dir: Path = REPO_ROOT / "storage"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    sec_user_agent: str | None = None
+    """Name and contact email sent to the SEC, which requires one from automated tools."""
 
 
 @lru_cache

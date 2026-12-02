@@ -1,4 +1,19 @@
 # Strategies
 
-Example strategies will live here from Phase 3. Never put API keys or other secrets in
-this directory: strategy code can read it.
+Each file defines one strategy class. Run one from the project root:
+
+```sh
+make data TICKERS="SPY"
+make backtest STRATEGY=trend_spy ARGS="--start 2005-01-01"
+```
+
+| File | Style | Needs |
+|---|---|---|
+| `trend_spy.py` | `SignalStrategy`: all weights at once | SPY |
+| `sector_momentum.py` | `Strategy`: monthly rebalance | XLB XLE XLF XLI XLK XLP XLU XLV XLY |
+| `earnings_yield.py` | `Strategy` using SEC financials | 15 large companies, and an SEC contact in `.env` |
+
+These are examples of the API, not investment ideas.
+
+Strategy code can read files on this computer, so only run code you trust, and never put API
+keys in this directory.

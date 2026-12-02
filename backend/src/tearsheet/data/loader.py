@@ -1,0 +1,107 @@
+"""Assemble engine markets from the local cache. Never touches the network."""
+
+from collections.abc import Sequence
+from datetime import date
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+
+from tearsheet.data.cache import Cache
+from tearsheet.data.concepts import ALL_TAGS, CONCEPTS
+from tearsheet.data.errors import DataError, NotCachedError
+from tearsheet.data.fundamentals import Fundamentals
+from tearsheet.data.tickers import normalise_ticker
+from tearsheet.engine.market import MARKET_FIELDS, Market
+
+SHARES = "shares_outstanding"
+MARKET_CAP = "market_cap"
+ITEMS = (*CONCEPTS, SHARES, MARKET_CAP)
+
+
+def load_fundamentals(cache: Cache, ticker: str) -> Fundamentals:
+    """Return cached financials for one company."""
+    cik = cache.read_companies().get(ticker)
+    if cik is None or not cache.has_facts(cik):
+        raise NotCachedError(
+            f"No cached SEC financials for {ticker}. Run: tearsheet data update {ticker}"
+        )
+    return Fundamentals(cache.read_facts(cik, ALL_TAGS))
+
+
+def load_splits(cache: Cache, ticker: str) -> list[tuple[date, float]]:
+    """Return a ticker's splits as (effective date, new shares per old share)."""
+    prices = cache.read_prices([ticker])
+    splits = prices[prices["split"] != 1.0]
+    return [
+        (day.date(), float(ratio))
+        for day, ratio in zip(splits["date"], splits["split"], strict=True)
+    ]
+
+
+def load_market(
+    cache: Cache,
+    tickers: Sequence[str],
+    start: date | None = None,
+    end: date | None = None,
+    warmup: int = 0,
+    fundamentals: Sequence[str] = (),
+) -> Market:
+    """Build a market from cached data.
+
+    Trading starts at the first bar on or after `start` that has `warmup` bars before it.
+    Without a `start`, it begins once every ticker has that much history.
+    """
+    names = [normalise_ticker(ticker) for ticker in tickers]
+    if len(set(names)) != len(names):
+        raise DataError("The universe contains duplicate tickers")
+    unknown = [item for item in fundamentals if item not in ITEMS]
+    if unknown:
+        raise DataError(f"Unknown fundamentals: {unknown}. Available: {', '.join(ITEMS)}")
+
+    prices = cache.read_prices(names)
+    if end is not None:
+        prices = prices[prices["date"] <= pd.Timestamp(end)]
+    if prices.empty:
+        raise DataError("There are no cached prices before the end date")
+    dates = pd.DatetimeIndex(prices["date"].unique()).sort_values()
+
+    if start is None:
+        begins = prices.groupby("ticker")["date"].min()
+        if len(begins) < len(names):
+            raise DataError("Some tickers have no prices before the end date")
+        first = int(dates.searchsorted(begins.max())) + warmup
+    else:
+        first = max(int(dates.searchsorted(pd.Timestamp(start))), warmup)
+    if first >= len(dates):
+        raise DataError("There isn't enough price history for that start date and warmup")
+
+    dates = dates[first - warmup :]
+    matrices: dict[str, npt.NDArray[np.float64]] = {}
+    for field in MARKET_FIELDS:
+        wide = prices.pivot(index="date", columns="ticker", values=field)
+        wide = wide.reindex(index=dates, columns=names)
+        empty = {"split": 1.0, "dividend": 0.0}.get(field)
+        matrices[field] = np.array(
+            wide if empty is None else wide.fillna(empty), dtype=np.float64, order="C"
+        )
+
+    days = [day.date() for day in dates]
+    extra = {item: np.full((len(dates), len(names)), np.nan) for item in fundamentals}
+    if fundamentals:
+        for column, name in enumerate(names):
+            company, splits = load_fundamentals(cache, name), load_splits(cache, name)
+            for item in fundamentals:
+                source = SHARES if item == MARKET_CAP else item
+                values = company.daily(source, days, splits)
+                if item == MARKET_CAP:
+                    values = values * matrices["close"][:, column]
+                extra[item][:, column] = values
+
+    return Market(
+        dates=dates.to_numpy().astype("datetime64[D]"),
+        tickers=tuple(names),
+        extra=extra,
+        first_bar=warmup,
+        **matrices,
+    )

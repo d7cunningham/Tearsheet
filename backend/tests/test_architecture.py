@@ -24,6 +24,7 @@ ENGINE_FORBIDDEN = (
     "requests",
     "socket",
     "urllib",
+    "urllib3",
     "yfinance",
 )
 

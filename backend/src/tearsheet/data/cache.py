@@ -1,0 +1,141 @@
+"""Local Parquet cache, read through DuckDB.
+
+Each ticker's prices and each company's filed facts live in one file. Writes go to a
+temporary file first, so an interrupted update can't leave a half-written cache.
+"""
+
+import json
+import os
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pandas as pd
+
+from tearsheet.data.errors import DataError, NotCachedError
+
+
+class Cache:
+    """Typed access to everything under the storage directory."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    # Prices
+
+    def _price_path(self, ticker: str) -> Path:
+        return self.root / "prices" / f"{ticker}.parquet"
+
+    def has_prices(self, ticker: str) -> bool:
+        """Whether prices for `ticker` have been downloaded."""
+        return self._price_path(ticker).exists()
+
+    def write_prices(self, ticker: str, prices: pd.DataFrame) -> None:
+        """Replace the stored history, refusing one that has lost data.
+
+        Providers sometimes return a truncated history. Accepting it would silently destroy
+        good data.
+        """
+        if self.has_prices(ticker):
+            old = self.read_prices([ticker])
+            new_dates = prices["date"]
+            overlap = new_dates[new_dates <= old["date"].max()]
+            if len(overlap) < 0.99 * len(old):
+                raise DataError(
+                    f"{ticker}: the new history has {len(overlap)} bars where the cache has "
+                    f"{len(old)}. Kept the cached version. Delete "
+                    f"{self._price_path(ticker)} to accept the new one."
+                )
+        _write_parquet(prices, self._price_path(ticker))
+
+    def read_prices(self, tickers: Sequence[str]) -> pd.DataFrame:
+        """Return as-traded prices for `tickers`, with a `ticker` column."""
+        missing = [ticker for ticker in tickers if not self.has_prices(ticker)]
+        if missing:
+            raise NotCachedError(
+                f"No cached prices for {', '.join(missing)}. "
+                f"Run: tearsheet data update {' '.join(missing)}"
+            )
+        parts = [
+            _query("SELECT * FROM read_parquet(?) ORDER BY date", str(self._price_path(ticker)))
+            for ticker in tickers
+        ]
+        return pd.concat(
+            [part.assign(ticker=ticker) for ticker, part in zip(tickers, parts, strict=True)],
+            ignore_index=True,
+        )
+
+    def price_summary(self) -> pd.DataFrame:
+        """Return the first date, last date and bar count of every cached ticker."""
+        folder = self.root / "prices"
+        if not folder.exists() or not any(folder.glob("*.parquet")):
+            return pd.DataFrame(columns=["ticker", "first", "last", "bars"])
+        return _query(
+            """
+            SELECT parse_filename(filename, true) AS ticker,
+                   min(date) AS first, max(date) AS last, count(*) AS bars
+            FROM read_parquet(?, filename = true) GROUP BY ALL ORDER BY ticker
+            """,
+            str(folder / "*.parquet"),
+        )
+
+    # Fundamentals
+
+    def _facts_path(self, cik: int) -> Path:
+        return self.root / "fundamentals" / f"{cik:010d}.parquet"
+
+    def has_facts(self, cik: int) -> bool:
+        """Whether the company's SEC facts have been downloaded."""
+        return self._facts_path(cik).exists()
+
+    def write_facts(self, cik: int, facts: pd.DataFrame) -> None:
+        """Replace the stored facts for one company."""
+        _write_parquet(facts, self._facts_path(cik))
+
+    def read_facts(self, cik: int, tags: Sequence[str]) -> pd.DataFrame:
+        """Return every filed value of the given XBRL tags for one company."""
+        return _query(
+            'SELECT * FROM read_parquet(?) WHERE list_contains(?, tag) ORDER BY tag, filed, "end"',
+            str(self._facts_path(cik)),
+            list(tags),
+        )
+
+    def _company_path(self) -> Path:
+        return self.root / "companies.json"
+
+    def write_companies(self, ciks: dict[str, int]) -> None:
+        """Store the SEC's ticker to company number mapping."""
+        path = self._company_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(ciks, sort_keys=True), encoding="utf-8")
+        os.replace(temporary, path)
+
+    def read_companies(self) -> dict[str, int]:
+        """Return the ticker to company number mapping, empty if never downloaded."""
+        path = self._company_path()
+        if not path.exists():
+            return {}
+        companies: dict[str, int] = json.loads(path.read_text(encoding="utf-8"))
+        return companies
+
+
+def _query(sql: str, *parameters: Any) -> pd.DataFrame:  # noqa: ANN401
+    with duckdb.connect() as connection:
+        return connection.execute(sql, list(parameters)).df()
+
+
+def _write_parquet(frame: pd.DataFrame, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    os.close(handle)
+    try:
+        with duckdb.connect() as connection:
+            connection.register("frame", frame)
+            target = name.replace("'", "''")  # COPY doesn't accept a bound parameter here.
+            connection.execute(f"COPY frame TO '{target}' (FORMAT parquet, COMPRESSION zstd)")
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)

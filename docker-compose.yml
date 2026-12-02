@@ -6,8 +6,10 @@ services:
     user: "${TEARSHEET_UID:-1000}"
     environment:
       TEARSHEET_LOG_LEVEL: ${TEARSHEET_LOG_LEVEL:-INFO}
+      TEARSHEET_SEC_USER_AGENT: ${TEARSHEET_SEC_USER_AGENT:-}
     volumes:
       - ./storage:/storage
+      - ./strategies:/strategies:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 10s

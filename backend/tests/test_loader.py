@@ -1,0 +1,112 @@
+"""Building engine markets from the cache."""
+
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tearsheet.data.cache import Cache
+from tearsheet.data.errors import DataError, NotCachedError
+from tearsheet.data.loader import load_market, load_splits
+from tests.test_prices import price_frame
+
+
+@pytest.fixture
+def cache(tmp_path: Path) -> Cache:
+    """OLD has 20 bars from 1 January 2024. NEW starts 5 bars later and ends 5 bars earlier."""
+    cache = Cache(tmp_path)
+    cache.write_prices("OLD", price_frame([float(i) for i in range(1, 21)]))
+    cache.write_prices("NEW", price_frame([50.0] * 10, start="2024-01-08"))
+    return cache
+
+
+def test_tickers_are_aligned_on_dates(cache: Cache) -> None:
+    market = load_market(cache, ["NEW", "OLD"], start=date(2024, 1, 1))
+    assert market.tickers == ("NEW", "OLD")
+    assert len(market.dates) == 20
+    assert np.isnan(market.close[:5, 0]).all()
+    assert (market.close[5:15, 0] == 50).all()
+    assert np.isnan(market.close[15:, 0]).all()
+    # Days without a bar have no dividend and no split, not missing ones.
+    assert (market.dividend == 0).all()
+    assert (market.split == 1).all()
+
+
+def test_default_start_waits_for_every_ticker_and_the_warmup(cache: Cache) -> None:
+    market = load_market(cache, ["NEW", "OLD"], warmup=3)
+    assert market.first_bar == 3
+    assert str(market.dates[0]) == "2024-01-08"
+    assert str(market.dates[market.first_bar]) == "2024-01-11"
+
+
+def test_start_date_keeps_the_warmup_before_it(cache: Cache) -> None:
+    market = load_market(cache, ["OLD"], start=date(2024, 1, 10), warmup=4)
+    assert str(market.dates[market.first_bar]) == "2024-01-10"
+    assert len(market.dates[: market.first_bar]) == 4
+
+
+def test_start_is_pushed_back_if_there_is_too_little_history(cache: Cache) -> None:
+    market = load_market(cache, ["OLD"], start=date(2024, 1, 2), warmup=5)
+    assert str(market.dates[market.first_bar]) == "2024-01-08"
+
+
+def test_weekend_start_moves_to_monday(cache: Cache) -> None:
+    market = load_market(cache, ["OLD"], start=date(2024, 1, 6))
+    assert str(market.dates[0]) == "2024-01-08"
+
+
+def test_end_date_is_inclusive(cache: Cache) -> None:
+    market = load_market(cache, ["OLD"], end=date(2024, 1, 10))
+    assert str(market.dates[-1]) == "2024-01-10"
+
+
+def test_splits(cache: Cache) -> None:
+    frame = price_frame([10, 5, 5])
+    frame.loc[1, "split"] = 2.0
+    cache.write_prices("SPLIT", frame)
+    assert load_splits(cache, "SPLIT") == [(date(2024, 1, 2), 2.0)]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"tickers": ["OLD", "old"]}, "duplicate"),
+        ({"tickers": ["OLD"], "fundamentals": ["profit"]}, "Unknown fundamentals"),
+        ({"tickers": ["OLD"], "end": date(2020, 1, 1)}, "no cached prices before"),
+        ({"tickers": ["OLD", "NEW"], "end": date(2024, 1, 3)}, "Some tickers have no prices"),
+        ({"tickers": ["OLD"], "start": date(2030, 1, 1)}, "enough price history"),
+        ({"tickers": ["OLD"], "warmup": 20}, "enough price history"),
+    ],
+)
+def test_bad_requests(cache: Cache, arguments: dict[str, object], message: str) -> None:
+    with pytest.raises(DataError, match=message):
+        load_market(cache, **arguments)  # type: ignore[arg-type]
+
+
+def test_missing_financials_explain_what_to_run(cache: Cache) -> None:
+    with pytest.raises(NotCachedError, match="tearsheet data update OLD"):
+        load_market(cache, ["OLD"], fundamentals=["net_income"])
+
+
+def test_market_cap_is_steady_through_a_split(cache: Cache) -> None:
+    closes = [100.0] * 5 + [25.0] * 5
+    frame = price_frame(closes, start="2024-03-04")
+    frame.loc[5, "split"] = 4.0
+    cache.write_prices("CO", frame)
+    cache.write_companies({"CO": 1})
+    facts = pd.DataFrame(
+        {
+            "tag": ["EntityCommonStockSharesOutstanding"],
+            "unit": ["shares"],
+            "start": [pd.NaT],
+            "end": pd.to_datetime(["2024-01-31"]),
+            "value": [1000.0],
+            "filed": pd.to_datetime(["2024-02-15"]),
+        }
+    )
+    cache.write_facts(1, facts)
+    market = load_market(cache, ["CO"], fundamentals=["market_cap", "shares_outstanding"])
+    assert (market.extra["market_cap"] == 100_000).all()
+    assert market.extra["shares_outstanding"][:, 0].tolist() == [1000] * 5 + [4000] * 5

@@ -1,11 +1,19 @@
-.PHONY: setup api web check up
+.PHONY: setup data backtest api web check coverage up
+
+ENV_FILE = $(if $(wildcard .env),--env-file ../.env)
 
 setup: ## Install backend and frontend dependencies
 	cd backend && uv sync
 	cd frontend && npm ci
 
+data: ## Download data, e.g. make data TICKERS="SPY AAPL"
+	cd backend && uv run $(ENV_FILE) tearsheet data update $(TICKERS)
+
+backtest: ## Run a strategy, e.g. make backtest STRATEGY=trend_spy ARGS="--start 2010-01-01"
+	cd backend && uv run $(ENV_FILE) tearsheet backtest ../strategies/$(STRATEGY).py $(ARGS)
+
 api: ## Run the API with reload on http://localhost:8000
-	cd backend && uv run $(if $(wildcard .env),--env-file ../.env) uvicorn --factory tearsheet.api.app:create_app --reload --reload-dir src
+	cd backend && uv run $(ENV_FILE) uvicorn --factory tearsheet.api.app:create_app --reload --reload-dir src
 
 web: ## Run the frontend with reload on http://localhost:5173
 	cd frontend && npm run dev
@@ -13,6 +21,9 @@ web: ## Run the frontend with reload on http://localhost:5173
 check: ## Run everything CI runs, except the Docker build
 	cd backend && uv run ruff format --check && uv run ruff check && uv run mypy && uv run pytest
 	cd frontend && npm run lint && npm test && npm run build
+
+coverage: ## Show which backend lines the tests don't reach
+	cd backend && NUMBA_DISABLE_JIT=1 uv run pytest -q --cov=tearsheet --cov-branch --cov-report=term-missing:skip-covered
 
 up: ## Build and run the whole app in Docker on http://localhost:8080
 	docker compose up --build
