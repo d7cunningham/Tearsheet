@@ -1,0 +1,24 @@
+# Ports bind to localhost only: this is a private, single-user app with no login.
+services:
+  api:
+    build: ./backend
+    # Must be able to write to ./storage. On Linux, set this to the output of `id -u`.
+    user: "${TEARSHEET_UID:-1000}"
+    environment:
+      TEARSHEET_LOG_LEVEL: ${TEARSHEET_LOG_LEVEL:-INFO}
+    volumes:
+      - ./storage:/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
