@@ -116,6 +116,8 @@ def main(mode: str, job: Path) -> None:
             answer = describe(strategy)
         elif mode == "variants":
             answer = _run_variants(strategy, job)
+        elif mode == "decide":
+            answer = _decide(strategy, job)
         else:
             # Imported here because compiling the engine is slow and describing doesn't need it.
             from tearsheet.engine import backtest, serialize
@@ -155,6 +157,22 @@ def _run_variants(strategy: StrategyClass, job: Path) -> dict[str, Any]:
         curves.append(result.equity)
     np.save(job / "curves.npy", np.column_stack(curves))
     return {}
+
+
+def _decide(strategy: StrategyClass, job: Path) -> dict[str, Any]:
+    """Return the orders for new bars, given the account so far."""
+    from tearsheet.engine import orders, serialize
+
+    market = serialize.read_market(job / "market.npz")
+    account = serialize.read_result(job / "account.npz")
+    since = json.loads((job / "since.json").read_text(encoding="utf-8"))
+    decisions = orders.decide(strategy, market, account, since)
+    return {
+        "orders": {
+            bar: {ticker: [order.kind, order.value] for ticker, order in placed.items()}
+            for bar, placed in decisions.items()
+        }
+    }
 
 
 def _line(error: Exception) -> int | None:

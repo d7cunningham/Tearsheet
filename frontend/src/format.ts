@@ -32,6 +32,20 @@ export function dollars(value: number, digits = 0): string {
   return value < 0 ? MINUS + text : text;
 }
 
+/** Shortens large amounts: 478,834,000,000 becomes "$478.8B". */
+export function money(value: number | null | undefined): string {
+  if (value == null) return "–";
+  if (value === 0) return "$0";
+  const size = Math.abs(value);
+  const [unit, letter] = size >= 1e12 ? [1e12, "T"] : size >= 1e9 ? [1e9, "B"] : size >= 1e6 ? [1e6, "M"] : [1e3, "K"];
+  const text = `$${(size / unit).toFixed(letter === "T" ? 2 : 1)}${letter}`;
+  return value < 0 ? MINUS + text : text;
+}
+
+/** Formats a valuation multiple. */
+export const times = (value: number | null | undefined) =>
+  value == null ? "–" : `${decimal(value, value < 10 ? 2 : 1)}×`;
+
 export function shares(value: number): string {
   const text = Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
   return value < 0 ? MINUS + text : text;

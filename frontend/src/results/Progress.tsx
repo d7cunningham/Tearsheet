@@ -1,10 +1,10 @@
 import { useNavigate } from "react-router";
 
-import { fetchResults, type Report, startRun } from "../api";
+import { fetchForwardTests, fetchResults, type Report, type Result, startForwardTest, startRun } from "../api";
 import { loadForm, walkMonths } from "../editor/settings";
 import { useJob } from "../useJob";
 import { useLoad } from "../useLoad";
-import { findSteps } from "./group";
+import { findForward, findSteps } from "./group";
 import { StepList } from "./StepList";
 
 type Runnable = Pick<Report, "source" | "settings" | "start" | "end"> & { benchmark: { ticker: string } | null };
@@ -13,6 +13,7 @@ type Runnable = Pick<Report, "source" | "settings" | "start" | "end"> & { benchm
 export function Progress({ id, report }: { id: string; report: Runnable }) {
   const navigate = useNavigate();
   const state = useLoad(fetchResults);
+  const tests = useLoad(fetchForwardTests);
   const { job, error, busy, start } = useJob();
   // The report itself is what matters, so a failure here just leaves this part out.
   if (state.kind !== "ready") return null;
@@ -38,15 +39,32 @@ export function Progress({ id, report }: { id: string; report: Runnable }) {
       (done) => navigate(`/validation/${done.result.validation_id}`),
     );
 
+  // What to expect comes from a long test. A holdout is too short, so there an earlier step is used.
+  const basis = open.kind === "holdout" ? (steps.validation ?? steps.backtest) : open;
+  const deploy = (from: Result) =>
+    void start(
+      () => startForwardTest(from.kind === "validation" ? "validation" : "backtest", from.id),
+      (done) => navigate(`/forward/${done.result.forward_id}`),
+    );
+
   return (
     <section aria-label="Progress" className="progress">
       <StepList
         steps={steps}
         open={id}
-        action={
+        forward={tests.kind === "ready" ? findForward(tests.data.tests, open.version) : undefined}
+        validate={
           <button type="button" className="button" disabled={busy} onClick={validate}>
-            {busy ? "Validating…" : "Validate"}
+            {busy && job?.kind === "validation" ? "Validating…" : "Validate"}
           </button>
+        }
+        startForward={
+          tests.kind === "ready" &&
+          basis && (
+            <button type="button" className="button" disabled={busy} onClick={() => deploy(basis)}>
+              {busy && job?.kind === "daily" ? "Starting…" : "Start forward test"}
+            </button>
+          )
         }
       />
       {latest?.version !== open.version && (

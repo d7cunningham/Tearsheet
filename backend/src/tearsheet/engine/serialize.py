@@ -5,6 +5,7 @@ run in the parent process.
 """
 
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -51,10 +52,12 @@ def write_config(config: BacktestConfig, path: Path) -> None:
 
 def read_config(path: Path) -> BacktestConfig:
     """Load backtest settings."""
-    return _config(json.loads(path.read_text(encoding="utf-8")))
+    return config_from(json.loads(path.read_text(encoding="utf-8")))
 
 
-def _config(values: dict[str, object]) -> BacktestConfig:
+def config_from(settings: Mapping[str, object]) -> BacktestConfig:
+    """Rebuild settings from the dictionary that reports store."""
+    values = dict(settings)
     costs = Costs(**values.pop("costs"))  # type: ignore[arg-type]
     return BacktestConfig(costs=costs, **values)  # type: ignore[arg-type]
 
@@ -90,7 +93,7 @@ def read_result(path: Path, logs: str = "") -> BacktestResult:
             tickers=tuple(details["tickers"]),
             trades=trades,
             financing=details["financing"],
-            config=_config(details["config"]),
+            config=config_from(details["config"]),
             warnings=tuple(details["warnings"]),
             open_orders=details["open_orders"],
             logs=logs,

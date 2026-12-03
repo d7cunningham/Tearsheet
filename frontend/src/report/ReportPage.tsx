@@ -36,17 +36,7 @@ const wholeDollars = (value: number) => dollars(value);
 const wholePercent = (value: number) => percent(value);
 
 export function ReportView({ id, report }: { id: string; report: Report }) {
-  const { metrics, benchmark, series, activity, settings } = report;
-  const [log, setLog] = useState(false);
-
-  const equity = useMemo(
-    () => toLines(report, series.equity, series.benchmark),
-    [report, series.equity, series.benchmark],
-  );
-  const drawdown = useMemo(
-    () => toLines(report, series.drawdown, series.benchmark_drawdown),
-    [report, series.drawdown, series.benchmark_drawdown],
-  );
+  const { metrics, benchmark, series, settings } = report;
   const final = series.equity.at(-1) ?? 0;
 
   return (
@@ -72,7 +62,27 @@ export function ReportView({ id, report }: { id: string; report: Report }) {
       </header>
 
       <Progress id={id} report={report} />
+      <ReportBody report={report} tradesHref={tradesUrl(id)} />
+    </article>
+  );
+}
 
+/** Everything below the headline. Forward tests and paper portfolios show it too. */
+export function ReportBody({ report, tradesHref }: { report: Report; tradesHref?: string }) {
+  const { benchmark, series, activity, settings } = report;
+  const [log, setLog] = useState(false);
+
+  const equity = useMemo(
+    () => toLines(report, series.equity, series.benchmark),
+    [report, series.equity, series.benchmark],
+  );
+  const drawdown = useMemo(
+    () => toLines(report, series.drawdown, series.benchmark_drawdown),
+    [report, series.drawdown, series.benchmark_drawdown],
+  );
+
+  return (
+    <>
       {report.warnings.length > 0 && (
         <section className="warnings" aria-label="Warnings">
           <h2>Warnings</h2>
@@ -213,18 +223,22 @@ export function ReportView({ id, report }: { id: string; report: Report }) {
       <section>
         <div className="section-head">
           <h2>Latest trades</h2>
-          <a href={tradesUrl(id)} download={`${id}-trades.csv`}>
-            Download all {activity.trades.toLocaleString("en-US")} as CSV
-          </a>
+          {tradesHref && (
+            <a href={tradesHref} download={`${report.name}-trades.csv`}>
+              Download all {activity.trades.toLocaleString("en-US")} as CSV
+            </a>
+          )}
         </div>
         <Trades report={report} />
       </section>
 
-      <details>
-        <summary>Strategy code</summary>
-        <pre>{report.source}</pre>
-      </details>
-    </article>
+      {report.source && (
+        <details>
+          <summary>Strategy code</summary>
+          <pre>{report.source}</pre>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -257,7 +271,7 @@ function Performance({ report }: { report: Report }) {
               <span className="sr-only">Metric</span>
             </th>
             <th scope="col" className="number">
-              Strategy
+              {report.source ? "Strategy" : "Portfolio"}
             </th>
             {benchmark && (
               <th scope="col" className="number">
@@ -302,7 +316,7 @@ function Performance({ report }: { report: Report }) {
 
 function Trades({ report }: { report: Report }) {
   if (report.recent_trades.length === 0) {
-    return <p className="note">This strategy made no trades.</p>;
+    return <p className="note">No trades were made.</p>;
   }
   return (
     <div className="scroll tall">
@@ -345,7 +359,7 @@ function Trades({ report }: { report: Report }) {
   );
 }
 
-function Fact({ name, value }: { name: string; value: string }) {
+export function Fact({ name, value }: { name: string; value: string }) {
   return (
     <div>
       <dt>{name}</dt>

@@ -10,10 +10,12 @@ from fastapi import APIRouter, FastAPI
 from pydantic import BaseModel
 
 from tearsheet import __version__
-from tearsheet.api import reports, runs, strategies
+from tearsheet.api import companies, live, reports, runs, strategies
 from tearsheet.api.deps import CurrentSettings
 from tearsheet.api.guard import guard
+from tearsheet.backtests import Workspace
 from tearsheet.config import get_settings
+from tearsheet.daily import Scheduler, is_behind
 from tearsheet.jobs import Jobs
 
 router = APIRouter()
@@ -40,8 +42,19 @@ def health(settings: CurrentSettings) -> Health:
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = app.dependency_overrides.get(get_settings, get_settings)()
+    space = Workspace(settings.storage_dir, settings.holdout_start)
+    jobs: Jobs = app.state.jobs
+    scheduler = Scheduler(
+        behind=lambda now: is_behind(space, now),
+        start=lambda: runs.start_daily(space, settings, jobs),
+    )
+    if settings.scheduler:
+        scheduler.begin()
     yield
-    app.state.jobs.close()
+    if settings.scheduler:
+        scheduler.close()
+    jobs.close()
 
 
 def create_app() -> FastAPI:
@@ -56,6 +69,13 @@ def create_app() -> FastAPI:
     )
     app.state.jobs = Jobs()
     app.middleware("http")(guard)
-    for routes in (router, strategies.router, runs.router, reports.router):
+    for routes in (
+        router,
+        strategies.router,
+        runs.router,
+        reports.router,
+        live.router,
+        companies.router,
+    ):
         app.include_router(routes, prefix="/api")
     return app

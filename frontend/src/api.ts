@@ -146,6 +146,8 @@ export interface Job {
   result: {
     report_id?: string;
     validation_id?: string;
+    forward_id?: string;
+    ticker?: string;
     logs?: string;
     seconds?: number;
     updates?: DataUpdate[];
@@ -216,6 +218,325 @@ export interface Validation {
   deflated: { sharpe: number; threshold: number; probability: number; trials: number } | null;
 }
 
+/** Fields other than the first three are missing if the record was altered. */
+export interface ForwardSummary {
+  id: string;
+  status: "running" | "stopped" | "altered";
+  problem: string | null;
+  name?: string;
+  version?: string;
+  started?: string;
+  last_day?: string | null;
+  days?: number;
+  equity?: number;
+  total_return?: number;
+}
+
+export interface ForwardList {
+  tests: ForwardSummary[];
+  deleted: { time: string; id: string; strategy: string }[];
+}
+
+export interface ForwardTest extends Required<ForwardSummary> {
+  source: string;
+  code: string;
+  /** The hash of the latest log entry, which covers everything before it. */
+  head: string;
+  entries: number;
+  first_day: string;
+  expected: {
+    start: string;
+    end: string;
+    annual_return: number;
+    volatility: number;
+    sharpe: number | null;
+    max_drawdown: number;
+    low: number[];
+    middle: number[];
+    high: number[];
+  };
+  report: Report | null;
+  late: number;
+  waiting: Record<string, string>;
+  decisions: {
+    day: string;
+    logged: string;
+    late: boolean;
+    equity: number;
+    orders: Record<string, string>;
+    hash: string;
+  }[];
+}
+
+export interface PortfolioSummary {
+  id: string;
+  name: string;
+  created: string;
+  as_of: string;
+  equity: number;
+  total_return: number;
+  positions: number;
+}
+
+export interface PaperPortfolio extends PortfolioSummary {
+  initial_cash: number;
+  benchmark: string;
+  cash: number;
+  holdings: {
+    ticker: string;
+    shares: number;
+    price: number;
+    value: number;
+    weight: number;
+    profit: number | null;
+  }[];
+  trades: {
+    id: string;
+    ticker: string;
+    shares: number;
+    entered: string;
+    backdated: boolean;
+    filled: string | null;
+    /** The part that was filled. Less than 1 if the price rose overnight and the cash ran out. */
+    part: number;
+    price: number | null;
+  }[];
+  report: Report | null;
+}
+
+export interface CompanySummary {
+  ticker: string;
+  name: string;
+  sector: string;
+  created: string;
+  price: number;
+  price_date: string;
+  market_cap: number;
+  pe: number | null;
+  return_year: number;
+  /** Value per share in the base case of the cash flow model, if the company has one. */
+  value: number | null;
+  flags: number;
+}
+
+export interface Multiples {
+  market_cap: number;
+  enterprise_value: number;
+  pe: number | null;
+  ev_ebitda: number | null;
+  ps: number | null;
+  pb: number | null;
+  fcf_yield: number | null;
+  growth: number | null;
+  operating_margin: number | null;
+}
+
+/** Everything is a fraction. The last three are of revenue. */
+export interface Assumptions {
+  growth: number;
+  terminal_growth: number;
+  margin: number;
+  tax_rate: number;
+  wacc: number;
+  capex: number;
+  depreciation: number;
+  working_capital: number;
+}
+
+export interface ForecastYear {
+  revenue: number;
+  operating_income: number;
+  tax: number;
+  depreciation: number;
+  capex: number;
+  working_capital: number;
+  free_cash_flow: number;
+  present_value: number;
+}
+
+/** What changes with the assumptions. */
+export interface ModelResult {
+  assumptions: Assumptions;
+  result: {
+    years: ForecastYear[];
+    terminal_value: number;
+    enterprise_value: number;
+    equity_value: number;
+    per_share: number;
+    terminal_share: number | null;
+  };
+  /** Rows are discount rates and columns are long-run growth rates. */
+  sensitivity: { rates: number[]; growths: number[]; values: (number | null)[][] };
+  implied_growth: number | null;
+}
+
+export interface CashFlowModel extends ModelResult {
+  reason: null;
+  capital: {
+    risk_free: number;
+    beta: number;
+    equity_premium: number;
+    cost_of_equity: number;
+    cost_of_debt: number;
+    equity_weight: number;
+    wacc: number;
+  };
+  start: { revenue: number; margin: number; net_claims: number; shares: number };
+  scenarios: { name: "bear" | "base" | "bull"; assumptions: Assumptions; per_share: number }[];
+}
+
+export type PeerRow = Multiples & { ticker: string; name: string };
+
+export interface FiscalYear {
+  end: string;
+  revenue: number | null;
+  gross_margin: number | null;
+  operating_income: number | null;
+  operating_margin: number | null;
+  net_income: number | null;
+  net_margin: number | null;
+  operating_cash_flow: number | null;
+  free_cash_flow: number | null;
+  cash_conversion: number | null;
+  return_on_equity: number | null;
+  capex: number | null;
+  research: number | null;
+  dividends: number | null;
+  buybacks: number | null;
+  acquisitions: number | null;
+}
+
+export interface TextChange {
+  kind: "added" | "removed" | "reworded";
+  pieces: { kind: "same" | "added" | "removed"; text: string }[];
+  words: number;
+}
+
+export interface TextComparison {
+  form: string;
+  filed: string;
+  period: string;
+  previous_filed: string;
+  link: string;
+  previous_link: string;
+  sections: {
+    name: string;
+    similarity: number;
+    words: number;
+    words_before: number;
+    words_added: number;
+    words_removed: number;
+    total_changes: number;
+    /** The largest ones only. */
+    changes: TextChange[];
+  }[];
+  /** Sections that only one of the two reports has in full. */
+  skipped: string[];
+}
+
+export interface TradeTotal {
+  people: number;
+  trades: number;
+  value: number;
+  planned_value: number;
+}
+
+export interface FundHolding {
+  manager: string;
+  shares: number;
+  /** Null if the manager filed no report at all for the quarter before. */
+  before: number | null;
+  change: number | null;
+  part: number;
+}
+
+export interface CompanyNotes {
+  thesis: string;
+  catalysts: string;
+  risks: string;
+  assumptions: Assumptions | null;
+  updated: string | null;
+}
+
+export interface Company {
+  ticker: string;
+  name: string;
+  created: string;
+  peers_chosen: boolean;
+  warnings: string[];
+  notes: CompanyNotes;
+  snapshot: {
+    price: number;
+    price_date: string;
+    sector: string;
+    industry: string;
+    exchange: string;
+    shares: number;
+    low: number;
+    high: number;
+    return_year: number;
+    market_return_year: number;
+    dividend_yield: number;
+    period_end: string;
+    multiples: Multiples;
+    debt: number;
+    cash: number;
+  };
+  prices: { dates: string[]; company: number[]; market: number[] };
+  valuation: CashFlowModel | { reason: string };
+  comps: {
+    used: ("pe" | "ev_ebitda" | "ps" | "pb")[];
+    rows: PeerRow[];
+    own: PeerRow;
+    median: Record<"pe" | "ev_ebitda" | "ps" | "pb" | "growth" | "operating_margin", number | null>;
+    implied: { multiple: string; peers: number; median: number; low: number; price: number; high: number }[];
+  };
+  business: {
+    latest: FiscalYear;
+    years: FiscalYear[];
+    breakdowns: {
+      axis: "segment" | "product" | "region";
+      years: string[];
+      totals: number[];
+      rows: { name: string; values: (number | null)[] }[];
+    }[];
+  };
+  filings: {
+    texts: TextComparison[];
+    insiders: {
+      since: string;
+      filings: number;
+      bought: TradeTotal;
+      sold: TradeTotal;
+      trades: {
+        day: string;
+        owner: string;
+        role: string;
+        shares: number;
+        price: number | null;
+        value: number | null;
+        planned: boolean;
+        link: string;
+      }[];
+    };
+    ownership: {
+      quarter: string;
+      previous: string;
+      managers: number;
+      part: number;
+      /** Change in shares held by managers that reported for both quarters. */
+      growth: number | null;
+      new: number;
+      gone: number;
+      largest: FundHolding[];
+      buyers: FundHolding[];
+      sellers: FundHolding[];
+    } | null;
+    events: { filed: string; events: string[]; link: string }[];
+    quality: { name: string; status: "flag" | "ok" | "unknown"; detail: string }[];
+  };
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -260,6 +581,12 @@ const id = encodeURIComponent;
 
 export const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
 
+/** The backend refuses with this status when a ticker hasn't been downloaded yet. */
+export const isNotDownloaded = (error: unknown) => error instanceof ApiError && error.status === 424;
+
+export const explainError = (error: unknown) =>
+  error instanceof TypeError ? "Can't reach the backend. Check that it is running." : (error as Error).message;
+
 export const fetchHealth = (signal?: AbortSignal) => get<Health>("/api/health", signal);
 
 /** Newest first. */
@@ -303,3 +630,54 @@ export const cancelJob = (job: string) => send<Job>("DELETE", `/api/runs/${id(jo
 export const fetchData = (signal?: AbortSignal) => get<DataList>("/api/data", signal);
 
 export const startDownload = (tickers: string[]) => send<Job>("POST", "/api/data", { tickers });
+
+/** Newest first. */
+export const fetchForwardTests = (signal?: AbortSignal) => get<ForwardList>("/api/forward", signal);
+
+export const fetchForwardTest = (test: string, signal?: AbortSignal) =>
+  get<ForwardTest | ForwardSummary>(`/api/forward/${id(test)}`, signal);
+
+/** Freezes the code and settings of a saved report. */
+export const startForwardTest = (kind: "backtest" | "validation", report: string) =>
+  send<Job>("POST", "/api/forward", { kind, report_id: report });
+
+export const updateForwardTests = () => send<Job>("POST", "/api/forward/update");
+
+export const stopForwardTest = (test: string) => send<ForwardSummary>("POST", `/api/forward/${id(test)}/stop`);
+
+export const deleteForwardTest = (test: string) => send<void>("DELETE", `/api/forward/${id(test)}`);
+
+/** Newest first. */
+export const fetchPortfolios = (signal?: AbortSignal) => get<PortfolioSummary[]>("/api/portfolios", signal);
+
+export const fetchPortfolio = (portfolio: string, signal?: AbortSignal) =>
+  get<PaperPortfolio>(`/api/portfolios/${id(portfolio)}`, signal);
+
+export const createPortfolio = (name: string, cash: number) =>
+  send<{ id: string }>("POST", "/api/portfolios", { name, cash });
+
+export const deletePortfolio = (portfolio: string) => send<void>("DELETE", `/api/portfolios/${id(portfolio)}`);
+
+/** Negative shares sell. Without a day, the trade fills at the next market open. */
+export const addTrade = (portfolio: string, ticker: string, shares: number, day: string | null) =>
+  send<PaperPortfolio>("POST", `/api/portfolios/${id(portfolio)}/trades`, { ticker, shares, day });
+
+export const removeTrade = (portfolio: string, trade: string) =>
+  send<PaperPortfolio>("DELETE", `/api/portfolios/${id(portfolio)}/trades/${id(trade)}`);
+
+export const fetchCompanies = (signal?: AbortSignal) => get<CompanySummary[]>("/api/companies", signal);
+
+export const fetchCompany = (ticker: string, signal?: AbortSignal) =>
+  get<Company>(`/api/companies/${id(ticker)}`, signal);
+
+/** Empty `peers` are chosen automatically. Without them, the current choice stays. */
+export const buildCompany = (ticker: string, options: { peers?: string[]; holdings?: boolean } = {}) =>
+  send<Job>("POST", "/api/companies", { ticker, ...options });
+
+export const deleteCompany = (ticker: string) => send<void>("DELETE", `/api/companies/${id(ticker)}`);
+
+export const valueCompany = (ticker: string, assumptions: Assumptions) =>
+  send<ModelResult>("POST", `/api/companies/${id(ticker)}/valuation`, assumptions);
+
+export const saveNotes = (ticker: string, notes: Omit<CompanyNotes, "updated">) =>
+  send<CompanyNotes>("PUT", `/api/companies/${id(ticker)}/notes`, notes);

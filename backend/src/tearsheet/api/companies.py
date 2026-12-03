@@ -1,0 +1,129 @@
+"""Company reports."""
+
+from dataclasses import asdict
+from typing import Annotated, Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from tearsheet.api.deps import CurrentSettings, RunningJobs, Space
+from tearsheet.api.runs import JobStatus, turn
+from tearsheet.data.edgar import EdgarClient
+from tearsheet.data.errors import DataError
+from tearsheet.data.tickers import normalise_ticker
+from tearsheet.data.yahoo import YahooPrices
+from tearsheet.desk import MOST_PEERS, ResearchDesk, Sources
+from tearsheet.jobs import Job
+
+router = APIRouter(prefix="/companies")
+
+_Text = Annotated[str, Field(max_length=20_000)]
+
+
+class ReportRequest(BaseModel):
+    """The report to build or refresh.
+
+    `peers` sets the comparable companies. An empty list chooses them automatically, and leaving it
+    out keeps the current choice.
+    """
+
+    ticker: str
+    peers: Annotated[list[str], Field(max_length=MOST_PEERS)] | None = None
+    holdings: bool = False
+
+
+class ModelAssumptions(BaseModel):
+    """What the cash flow model depends on, as fractions."""
+
+    growth: float
+    terminal_growth: float
+    margin: float
+    tax_rate: float
+    wacc: float
+    capex: float
+    depreciation: float
+    working_capital: float
+
+
+class NewNotes(BaseModel):
+    """The user's thesis, and their version of the cash flow model if they have one."""
+
+    thesis: _Text = ""
+    catalysts: _Text = ""
+    risks: _Text = ""
+    assumptions: ModelAssumptions | None = None
+
+
+@router.get("")
+def list_companies(space: Space) -> list[dict[str, Any]]:
+    """List company reports."""
+    return ResearchDesk(space.storage).all()
+
+
+@router.post("", status_code=202)
+def build_report(
+    request: ReportRequest, space: Space, settings: CurrentSettings, jobs: RunningJobs
+) -> JobStatus:
+    """Download what a report needs and build it in the background."""
+    try:
+        ticker = normalise_ticker(request.ticker)
+        peers = request.peers and [normalise_ticker(peer) for peer in request.peers]
+        client = EdgarClient(settings.sec_user_agent)
+    except DataError as error:
+        raise HTTPException(400, str(error)) from error
+
+    def work(job: Job) -> dict[str, Any]:
+        def progress(message: str) -> None:
+            job.progress = message
+
+        sources = Sources(YahooPrices(), client, progress, job.cancel)
+        with turn(job):
+            ResearchDesk(space.storage).refresh(ticker, sources, peers, request.holdings)
+        return {"ticker": ticker}
+
+    return JobStatus.of(jobs.start("company", work))
+
+
+@router.get("/{ticker}")
+def get_company(ticker: str, space: Space) -> dict[str, Any]:
+    """Return one report."""
+    return _find(space, ticker).read(ticker)
+
+
+@router.delete("/{ticker}", status_code=204)
+def delete_company(ticker: str, space: Space) -> None:
+    """Delete a report and the notes on it."""
+    _find(space, ticker).delete(ticker)
+
+
+@router.post("/{ticker}/valuation")
+def value_company(ticker: str, assumptions: ModelAssumptions, space: Space) -> dict[str, Any]:
+    """Run the cash flow model under other assumptions, without saving them."""
+    desk = _find(space, ticker)
+    try:
+        return desk.value(ticker, assumptions.model_dump())
+    except DataError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@router.put("/{ticker}/notes")
+def save_notes(ticker: str, notes: NewNotes, space: Space) -> dict[str, Any]:
+    """Save the user's notes."""
+    desk = _find(space, ticker)
+    chosen = notes.assumptions.model_dump() if notes.assumptions else None
+    try:
+        saved = desk.annotate(ticker, notes.thesis, notes.catalysts, notes.risks, chosen)
+    except DataError as error:
+        raise HTTPException(400, str(error)) from error
+    return asdict(saved)
+
+
+def _find(space: Space, ticker: str) -> ResearchDesk:
+    desk = ResearchDesk(space.storage)
+    try:
+        found = desk.exists(ticker)
+    except DataError as error:
+        raise HTTPException(404, str(error)) from error
+    if not found:
+        raise HTTPException(404, f"There is no report on {ticker}")
+    return desk

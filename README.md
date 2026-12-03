@@ -4,13 +4,13 @@ A backtesting engine and an equity research platform that share the same point-i
 data. In quant finance, a tearsheet summarises a strategy; in equity research, it
 summarises a company. This project produces both.
 
-> **Status: early development.** You can write, backtest and validate strategies in the
-> web app. The research side isn't built yet. See the
+> **Status: in development.** You can write, backtest, validate and forward-test strategies, keep
+> paper portfolios, and create company reports. The investibility score isn't built yet. See the
 > [changelog](CHANGELOG.md).
 
-![The strategy editor with a finished backtest below the code](docs/images/editor.png)
+![The valuation part of a company report](docs/images/company.png)
 
-## What it will do
+## The idea
 
 - **Quant:** backtest Python strategies with realistic costs and structural protection
   against look-ahead bias, then forward-test them on new data.
@@ -42,6 +42,8 @@ make check   # formatting, linting, types, tests and frontend build
 
 Open <http://localhost:8080/strategies>, choose a strategy and press **Backtest**. If it needs data
 that isn't stored yet, the page offers to download it.
+
+![The strategy editor with a finished backtest below the code](docs/images/editor.png)
 
 ![A strategy report: account value against SPY on a log scale](docs/images/report.png)
 
@@ -109,6 +111,37 @@ To give walk-forward something to choose between, add a grid of values for any c
 Data from 1 January 2025 on is the holdout. Backtests never include it, and every deliberate look
 is logged. The [design notes](docs/decisions/0006-validation.md) explain the methods and their limits.
 
+## Forward-test a strategy
+
+**Start forward test** on a report freezes its code and settings. After every market close the app
+downloads new prices and logs what the strategy decides. Orders fill at the first market open after
+they were logged, so a decision made late also trades late.
+
+Each log entry contains the hash of the one before, so an edited record is noticed and no longer
+shown as a result. The app has to be running to make decisions. If it was off, it catches up and
+marks those days as late.
+
+**Paper portfolios** work the same way for trades you pick yourself.
+
+## Create a company report
+
+Company reports need the SEC contact described above. Open <http://localhost:8080/companies> and
+enter a US ticker.
+
+| Tab | Contents |
+|---|---|
+| Summary | Price against SPY, every valuation estimate on one scale, key figures |
+| Valuation | Cash flow model with editable assumptions, bear, base and bull cases, sensitivity table, comparable companies |
+| Business | Ten years of results, revenue by segment, product and region, use of cash |
+| Filings | Wording changes in the latest 10-K and 10-Q, insider trades, fund holdings, announcements, earnings quality |
+| Thesis | Your own view, which a refresh keeps |
+
+![Wording changes between two annual reports](docs/images/wording.png)
+
+Everything is calculated from filings and prices with published methods, and no AI is involved. The
+[design notes](docs/decisions/0008-company-reports.md) explain them and their limits. Fund holdings
+are a separate 200 MB download, started with a button on the Filings tab.
+
 ## Speed
 
 The same strategies in Tearsheet and [backtrader](https://www.backtrader.com), with every daily
@@ -131,7 +164,7 @@ Measured on an Apple M3 Pro with Python 3.13.18 and backtrader 1.9.78.123, takin
 | `backend/src/tearsheet/data` | Data providers, local cache, point-in-time lookups |
 | `backend/src/tearsheet/engine` | Backtest engines, execution and cost models |
 | `backend/src/tearsheet/analytics` | Metrics, factor attribution, validation |
-| `backend/src/tearsheet/research` | Valuation, filings, sentiment, score |
+| `backend/src/tearsheet/research` | Valuation, peers, filing analysis |
 | `backend/src/tearsheet/api` | FastAPI routes |
 | `frontend` | React and TypeScript app |
 | `docs/decisions` | Design decisions and the reasons for them |
@@ -142,9 +175,14 @@ Measured on an Apple M3 Pro with Python 3.13.18 and backtrader 1.9.78.123, takin
 - Free data mostly lacks delisted companies, so backtests on individual stocks carry
   survivorship bias.
 - Daily bars only, with no limit or stop orders.
+- Company reports cover companies that file a 10-K, so not funds or most foreign companies. Banks,
+  insurers and property trusts get no cash flow model. A few companies with several share classes,
+  such as Berkshire Hathaway and Visa, can't be covered.
 - Strategy code isn't sandboxed from your files or network. Only run code you trust, and don't put
   the app on the internet.
 - More detail: [data](docs/decisions/0002-data-layer.md),
   [engine](docs/decisions/0003-backtest-engine.md),
-  [browser](docs/decisions/0005-browser-backtests.md) and
-  [validation](docs/decisions/0006-validation.md).
+  [browser](docs/decisions/0005-browser-backtests.md),
+  [validation](docs/decisions/0006-validation.md),
+  [forward tests](docs/decisions/0007-forward-tests.md) and
+  [company reports](docs/decisions/0008-company-reports.md).

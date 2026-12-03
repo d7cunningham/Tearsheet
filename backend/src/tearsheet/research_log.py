@@ -1,9 +1,10 @@
 """A record of what has been tried, kept so that results can be judged honestly.
 
-Both logs only ever grow:
+The logs only ever grow:
 
 - `trials.jsonl` has every version of every strategy that has been backtested.
 - `holdout.jsonl` has every look at the locked holdout period.
+- `forward.jsonl` has every forward test ever started, including deleted ones.
 """
 
 import ast
@@ -24,6 +25,7 @@ class ResearchLog:
     def __init__(self, storage: Path) -> None:
         self._trials = storage / "trials.jsonl"
         self._holdout = storage / "holdout.jsonl"
+        self._forward = storage / "forward.jsonl"
 
     def record_trials(self, strategy: str, sharpes: Mapping[str, float | None]) -> None:
         """Record versions of a strategy as {version key: daily Sharpe ratio}."""
@@ -53,6 +55,14 @@ class ResearchLog:
     def holdout_uses(self) -> list[dict[str, Any]]:
         """Return every look at the holdout, oldest first."""
         return _read(self._holdout)
+
+    def record_forward(self, test_id: str, strategy: str) -> None:
+        """Record that a forward test was started."""
+        _append(self._forward, [{"time": _now(), "id": test_id, "strategy": strategy}])
+
+    def forward_tests(self) -> list[dict[str, Any]]:
+        """Return every forward test ever started, oldest first."""
+        return _read(self._forward)
 
 
 def version_key(source: str, parameters: Mapping[str, Any], config: BacktestConfig) -> str:

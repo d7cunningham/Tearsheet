@@ -123,7 +123,7 @@ test("shows a full report", async () => {
 
 test("copes with a report that has no benchmark, factors or trades", async () => {
   open("/backtests/abc", { "/api/reports/abc": REPORT });
-  expect(await screen.findByText("This strategy made no trades.")).toBeTruthy();
+  expect(await screen.findByText("No trades were made.")).toBeTruthy();
   expect(screen.getByText("None closed")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Warnings" })).toBeNull();
 });

@@ -1,17 +1,27 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { deleteReport, deleteValidation, fetchHoldout, fetchResults, fetchStrategies, type Result } from "../api";
+import {
+  deleteReport,
+  deleteValidation,
+  fetchForwardTests,
+  fetchHoldout,
+  fetchResults,
+  fetchStrategies,
+  type ForwardSummary,
+  type Result,
+} from "../api";
 import { DeleteButton } from "../DeleteButton";
 import { className } from "../editor/templates";
 import { day, decimal, percent } from "../format";
 import { useLoad } from "../useLoad";
-import { type Group, groupResults, resultPath } from "./group";
+import { findForward, type Group, groupResults, resultPath } from "./group";
 import { KINDS, StepList } from "./StepList";
 
 export function ResultsPage() {
   const state = useLoad(fetchResults);
   const strategies = useLoad(fetchStrategies);
+  const forward = useLoad(fetchForwardTests);
   const [deleted, setDeleted] = useState<string[]>([]);
   const groups = state.kind === "ready" ? groupResults(state.data.filter((r) => !deleted.includes(r.id))) : [];
   const files = strategies.kind === "ready" ? strategies.data : [];
@@ -31,6 +41,7 @@ export function ResultsPage() {
         <StrategyResults
           key={group.name}
           group={group}
+          forward={forward.kind === "ready" ? findForward(forward.data.tests, group.current[0]?.version) : undefined}
           file={files.find((file) => className(file.name) === group.name)?.name}
           onDeleted={(id) => setDeleted((ids) => [...ids, id])}
         />
@@ -42,18 +53,19 @@ export function ResultsPage() {
 
 interface GroupProps {
   group: Group;
+  forward: ForwardSummary | undefined;
   file: string | undefined;
   onDeleted: (id: string) => void;
 }
 
-function StrategyResults({ group, file, onDeleted }: GroupProps) {
+function StrategyResults({ group, forward, file, onDeleted }: GroupProps) {
   return (
     <section className="strategy-results" aria-label={group.name}>
       <div className="section-head">
         <h2>{group.name}</h2>
         {file && <Link to={`/strategies/${file}`}>Edit strategy</Link>}
       </div>
-      <StepList steps={group.steps} />
+      <StepList steps={group.steps} forward={forward} />
       <ResultTable results={group.current} onDeleted={onDeleted} />
       {group.earlier.length > 0 && (
         <details className="output">

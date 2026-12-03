@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useState } from "react";
 
 import { fetchData, startDownload } from "./api";
 import { day } from "./format";
+import { JobStatus } from "./JobStatus";
 import { useJob } from "./useJob";
 import { useLoad } from "./useLoad";
 
@@ -10,7 +11,8 @@ export function DataPage() {
   // A new function makes useLoad fetch again after a download.
   // oxlint-disable-next-line react-hooks/exhaustive-deps
   const state = useLoad(useCallback((signal: AbortSignal) => fetchData(signal), [version]));
-  const { job, error, busy, start, cancel } = useJob();
+  const run = useJob();
+  const { busy, start } = run;
   const [text, setText] = useState("");
   const tickers = state.kind === "ready" ? state.data.tickers : [];
 
@@ -26,7 +28,6 @@ export function DataPage() {
     if (names.length) download(names);
   }
 
-  const problems = (job?.result.updates ?? []).filter((u) => !u.ok || u.message.includes("WARNING"));
   return (
     <>
       <h1>Data</h1>
@@ -56,29 +57,7 @@ export function DataPage() {
           <code>TEARSHEET_SEC_USER_AGENT</code> in <code>.env</code>.
         </p>
       )}
-      {busy && (
-        <div className="running" role="status">
-          <span className="spinner" aria-hidden="true" />
-          {job?.progress || "Starting"}…
-          <button type="button" className="button" onClick={cancel}>
-            Cancel
-          </button>
-        </div>
-      )}
-      {(error || job?.error) && (
-        <p className="problem" role="alert">
-          {error ?? job?.error}
-        </p>
-      )}
-      {!busy && problems.length > 0 && (
-        <ul className="problem" role="alert">
-          {problems.map((update) => (
-            <li key={update.ticker + update.kind}>
-              {update.ticker}, {update.kind}: {update.message}
-            </li>
-          ))}
-        </ul>
-      )}
+      <JobStatus run={run} />
       {state.kind === "failed" && <p className="note">Can't load the list. Check that the backend is running.</p>}
       {state.kind === "ready" && tickers.length === 0 && <p className="note">Nothing downloaded yet.</p>}
       {tickers.length > 0 && (

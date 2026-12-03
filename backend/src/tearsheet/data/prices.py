@@ -6,7 +6,7 @@ adjusted history changes every time a company pays a dividend or splits its stoc
 makes a poor thing to store, and it can't be combined with share counts from old filings.
 """
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -49,6 +49,12 @@ def unadjust_splits(prices: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
+def last_complete_day(now: datetime) -> date:
+    """Return the latest calendar day whose trading is over."""
+    local = now.astimezone(NEW_YORK)
+    return local.date() if local.time() >= _BAR_COMPLETE else local.date() - _ONE_DAY
+
+
 def clean_prices(prices: pd.DataFrame, ticker: str, now: datetime) -> pd.DataFrame:
     """Validate a raw history and drop bars that can't be used.
 
@@ -61,9 +67,7 @@ def clean_prices(prices: pd.DataFrame, ticker: str, now: datetime) -> pd.DataFra
     if frame["date"].duplicated().any():
         raise ProviderError(f"{ticker}: the price source returned duplicate dates")
 
-    local = now.astimezone(NEW_YORK)
-    last_complete = local.date() if local.time() >= _BAR_COMPLETE else local.date() - _ONE_DAY
-    frame = frame[frame["date"] <= pd.Timestamp(last_complete)].reset_index(drop=True)
+    frame = frame[frame["date"] <= pd.Timestamp(last_complete_day(now))].reset_index(drop=True)
 
     frame["dividend"] = frame["dividend"].fillna(0.0)
     frame["split"] = frame["split"].fillna(1.0).replace(0.0, 1.0)

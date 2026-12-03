@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     holdout_start: date = date(2025, 1, 1)
     """Data from this day on is locked away for a final test. Moving it later after looking at
     results defeats the point."""
+    scheduler: bool = True
+    """Whether the server updates forward tests and portfolios by itself after each close."""
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     sec_user_agent: str | None = None
     """Name and contact email sent to the SEC, which requires one from automated tools."""

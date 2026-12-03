@@ -21,3 +21,7 @@ class ProviderError(DataError):
 
 class NoFundamentalsError(ProviderError):
     """The SEC has no XBRL financial data for this ticker, as with most ETFs."""
+
+
+class NotFoundError(ProviderError):
+    """The source has nothing at this address."""

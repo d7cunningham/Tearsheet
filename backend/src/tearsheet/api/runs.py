@@ -1,8 +1,10 @@
 """Start, follow and cancel work: backtests, validations and downloads."""
 
+import contextlib
 import threading
 import time
-from datetime import date
+from collections.abc import Iterator
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException
@@ -12,6 +14,8 @@ from tearsheet.analytics.report import summary
 from tearsheet.api.deps import CurrentSettings, RunningJobs, Space
 from tearsheet.api.strategies import Source
 from tearsheet.backtests import Request, Workspace, run_backtest
+from tearsheet.config import Settings
+from tearsheet.daily import run_daily
 from tearsheet.data.cache import Cache
 from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError
@@ -21,7 +25,9 @@ from tearsheet.data.yahoo import YahooPrices
 from tearsheet.engine.config import BacktestConfig, Costs
 from tearsheet.engine.errors import CancelledError
 from tearsheet.engine.runner import Limits
-from tearsheet.jobs import Job, State
+from tearsheet.forward import ForwardTests
+from tearsheet.jobs import Job, Jobs, State
+from tearsheet.reports import ReportStore
 from tearsheet.validate import WalkForward, run_validation
 from tearsheet.validate import summary as validation_summary
 
@@ -204,15 +210,55 @@ def start_download(
     agent = settings.sec_user_agent
 
     def work(job: Job) -> dict[str, Any]:
-        while not _downloading.acquire(timeout=0.5):
-            if job.cancel.is_set():
-                raise CancelledError("Cancelled")
-        try:
+        with turn(job):
             return {"updates": _download(space.cache, tickers, agent, job)}
-        finally:
-            _downloading.release()
 
     return JobStatus.of(jobs.start("download", work))
+
+
+def start_daily(
+    space: Workspace,
+    settings: Settings,
+    jobs: Jobs,
+    deploy: tuple[ReportStore, str] | None = None,
+) -> JobStatus:
+    """Run the daily routine in the background, optionally starting a new forward test first."""
+
+    def refresh(job: Job) -> list[Update]:
+        def progress(message: str) -> None:
+            job.progress = message
+
+        agent = settings.sec_user_agent
+        return run_daily(space, YahooPrices(), agent, progress=progress, cancel=job.cancel)
+
+    def work(job: Job) -> dict[str, Any]:
+        with turn(job):
+            if deploy is None:
+                return {"updates": refresh(job)}
+            reports, report_id = deploy
+            tests = ForwardTests(space)
+            tickers = tests.tickers_for(reports, report_id)
+            for update in _download(space.cache, tickers, settings.sec_user_agent, job):
+                if update.kind == "prices" and not update.ok:
+                    raise DataError(update.message)
+            job.progress = "First decision"
+            test_id = tests.deploy(reports, report_id, datetime.now(UTC))
+            tests.update(test_id, datetime.now(UTC), Limits(cancel=job.cancel))
+            return {"forward_id": test_id}
+
+    return JobStatus.of(jobs.start("daily", work))
+
+
+@contextlib.contextmanager
+def turn(job: Job) -> Iterator[None]:
+    """Wait for other downloads to finish, then keep others waiting."""
+    while not _downloading.acquire(timeout=0.5):
+        if job.cancel.is_set():
+            raise CancelledError("Cancelled")
+    try:
+        yield
+    finally:
+        _downloading.release()
 
 
 def _download(cache: Cache, tickers: list[str], agent: str | None, job: Job) -> list[Update]:

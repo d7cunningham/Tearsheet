@@ -48,6 +48,13 @@ CONCEPTS: dict[str, Concept] = {
     ),
     "research_and_development": Concept("flow", ("ResearchAndDevelopmentExpense",)),
     "interest_expense": Concept("flow", ("InterestExpense", "InterestExpenseNonoperating")),
+    "pretax_income": Concept(
+        "flow",
+        (
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+        ),
+    ),
     "income_tax": Concept("flow", ("IncomeTaxExpenseBenefit",)),
     # Cash flow statement
     "operating_cash_flow": Concept(
@@ -69,9 +76,25 @@ CONCEPTS: dict[str, Concept] = {
             "DepreciationAndAmortization",
         ),
     ),
+    # Many companies only report these two separately.
+    "depreciation": Concept("flow", ("Depreciation",)),
+    "amortization_of_intangibles": Concept("flow", ("AmortizationOfIntangibleAssets",)),
     "stock_compensation": Concept("flow", ("ShareBasedCompensation",)),
+    "restructuring": Concept(
+        "flow", ("RestructuringCharges", "RestructuringSettlementAndImpairmentProvisions")
+    ),
+    "impairments": Concept(
+        "flow", ("AssetImpairmentCharges", "GoodwillImpairmentLoss", "ImpairmentOfRealEstate")
+    ),
     "dividends_paid": Concept("flow", ("PaymentsOfDividends", "PaymentsOfDividendsCommonStock")),
     "buybacks": Concept("flow", ("PaymentsForRepurchaseOfCommonStock",)),
+    "acquisitions": Concept(
+        "flow",
+        (
+            "PaymentsToAcquireBusinessesNetOfCashAcquired",
+            "PaymentsToAcquireBusinessesAndInterestInAffiliates",
+        ),
+    ),
     # Balance sheet
     "total_assets": Concept("instant", ("Assets",)),
     "total_liabilities": Concept("instant", ("Liabilities",)),
@@ -95,6 +118,31 @@ CONCEPTS: dict[str, Concept] = {
     "receivables": Concept("instant", ("AccountsReceivableNetCurrent", "ReceivablesNetCurrent")),
     "long_term_debt": Concept("instant", ("LongTermDebtNoncurrent", "LongTermDebt")),
     "current_debt": Concept("instant", ("LongTermDebtCurrent", "DebtCurrent")),
+    # The same debt, split the way each company reports it. See `research.financials.total_debt`.
+    "debt_noncurrent": Concept(
+        "instant", ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations")
+    ),
+    "debt_long_term_total": Concept("instant", ("LongTermDebt",)),
+    "debt_long_term_current": Concept(
+        "instant", ("LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent")
+    ),
+    "debt_current_total": Concept("instant", ("DebtCurrent",)),
+    "short_term_borrowings": Concept("instant", ("ShortTermBorrowings", "CommercialPaper")),
+    "short_term_investments": Concept(
+        "instant",
+        (
+            "MarketableSecuritiesCurrent",
+            "ShortTermInvestments",
+            "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+        ),
+    ),
+    "long_term_securities": Concept(
+        "instant",
+        ("MarketableSecuritiesNoncurrent", "AvailableForSaleSecuritiesDebtSecuritiesNoncurrent"),
+    ),
+    "minority_interest": Concept("instant", ("MinorityInterest",)),
+    "preferred_stock": Concept("instant", ("PreferredStockValue",)),
+    "property": Concept("instant", ("PropertyPlantAndEquipmentNet",)),
 }
 
 # Share counts need special handling; see `Fundamentals.shares_outstanding`.

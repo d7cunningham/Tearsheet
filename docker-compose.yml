@@ -8,6 +8,7 @@ services:
       TEARSHEET_LOG_LEVEL: ${TEARSHEET_LOG_LEVEL:-INFO}
       TEARSHEET_SEC_USER_AGENT: ${TEARSHEET_SEC_USER_AGENT:-}
       TEARSHEET_HOLDOUT_START: ${TEARSHEET_HOLDOUT_START:-}
+      TEARSHEET_SCHEDULER: ${TEARSHEET_SCHEDULER:-true}
     volumes:
       - ./storage:/storage
       - ./strategies:/strategies

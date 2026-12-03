@@ -1,4 +1,4 @@
-import type { Result } from "../api";
+import type { ForwardSummary, Result } from "../api";
 
 /** The latest result of each kind for one version of a strategy. */
 export type Steps = Partial<Record<Result["kind"], Result>>;
@@ -38,3 +38,9 @@ export function findSteps(results: Result[]): Steps {
 
 export const resultPath = (result: Result) =>
   result.kind === "validation" ? `/validation/${result.id}` : `/backtests/${result.id}`;
+
+/** The running test of one version of a strategy, or else its latest stopped one. */
+export function findForward(tests: ForwardSummary[], version: string | undefined): ForwardSummary | undefined {
+  const same = tests.filter((test) => test.version !== undefined && test.version === version);
+  return same.find((test) => test.status === "running") ?? same[0];
+}

@@ -13,14 +13,119 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 4 | Strategy report and speed benchmarks | Done, 2026-12-02 |
 | 5 | Web UI for backtesting | Done, 2026-12-02 |
 | 6 | Validation tools | Done, 2026-12-02 |
-| 7 | Forward testing and paper portfolios | Not started |
-| 8 | Company report v1: valuation and business breakdown | Not started |
-| 9 | Filing analysis | Not started |
+| 7 | Forward testing and paper portfolios | Done, 2026-12-03 |
+| 8 | Company report v1: valuation and business breakdown | Done, 2026-12-03 |
+| 9 | Filing analysis | Done, 2026-12-03 |
 | 10 | Sentiment | Not started |
 | 11 | Investibility score, and a backtest of it | Not started |
 | 12 | Sector reports and export | Not started |
 | 13 | AI context section (optional) | Not started |
 | 14 | Polish and research write-ups | Not started |
+
+## Bug check after Phase 9 (2026-12-03)
+
+Reports on 15 more companies were built and read for errors, and the new code was reviewed.
+
+### Fixed
+
+- A paper portfolio could refuse every later trade, even sales. This happened when the price jumped overnight and an order could only be partly filled. The trade list now also shows how much of an order was filled.
+- A thesis saved while its report was refreshing was overwritten.
+- If an update from the SEC or of prices failed, a report used the older data without saying so. It now shows a warning.
+- If the list of industries couldn't be updated, the whole refresh failed. It now uses the older list and shows a warning.
+- General Electric's "Management discussion" comparison was really its list of exhibits. GE's annual report has its own layout, so the section is now listed as not found.
+- Two downloads waiting for each other could hold up backtests. Four jobs can now run at once instead of two. This was found by reading the code and not reproduced.
+
+### Worth knowing
+
+- Berkshire Hathaway (BRK.B) can't have a report, because the SEC's data has no total share count for it.
+- The SEC's data service lacks NextEra's (NEE) last two quarters, so its report uses older figures and says so.
+- If a ticker in a paper portfolio is delisted, the app keeps trying to update it every hour. This is harmless.
+
+## Phase 9: Filing analysis (2026-12-03)
+
+The **Filings** tab of a company report.
+
+### Added
+- **Wording changes:** the risk factors and management discussion of the latest 10-K and 10-Q against
+  the same report a year earlier, with new, removed and reworded text marked.
+- **Insider trades:** what directors and officers bought and sold over the past year, and how much of
+  it was planned in advance.
+- **Fund holdings:** the largest holders, buyers and sellers, from the SEC's 13F data. This is a 200 MB
+  download that you start with a button. It then works for every company.
+- **Announcements:** a year of 8-K filings with their subjects and links.
+- **Earnings quality:** seven checks, such as profit that doesn't turn into cash, or inventory
+  growing faster than sales.
+
+### Checked
+- Wording was compared for 16 companies. The sections were found in nearly all of their filings.
+- Berkshire Hathaway's stake in Coca-Cola comes out at the published 9.3%.
+
+### Fixed while testing on real data
+- Exxon's sales of shares in another company counted as insider sales of Exxon.
+- Exxon changed its security code in 2026, which hid nearly all of its holders.
+- Managers without a report for the earlier quarter looked like huge buyers. They now show
+  "No earlier report".
+
+### Worth knowing
+- JPMorgan's 10-Q has an unusual layout and isn't compared.
+- The thresholds of the earnings checks are judgements, and haven't been tested against later returns.
+
+## Phase 8: Company reports (2026-12-03)
+
+Enter a ticker on the new **Company reports** page to get a report with five tabs. It needs the SEC
+contact in `.env`. A report takes up to a minute or two the first time.
+
+### Added
+- **Summary:** price against SPY, and a chart with every estimate of the share's value next to
+  its price.
+- **Valuation:** a ten-year cash flow model that starts from the company's own history. Change any
+  assumption and the value updates. It has bear, base and bull cases, a sensitivity table and the growth that
+  today's price implies. You can save your own case.
+- **Comparable companies:** chosen by industry and size, or by you, with the price their multiples imply.
+- **Business:** ten years of results, revenue by segment, product and region, and use of cash.
+- **Thesis:** your own view, catalysts and what would prove you wrong. Refreshing keeps it.
+
+### Checked
+- The cash flow model is tested against examples worked out by hand, and implied growth gives back
+  the price it started from.
+- Reports were made for Apple, Costco, Home Depot, JPMorgan, Netflix, Palantir, PepsiCo and Realty
+  Income, and opened in Chrome, also at phone size for Apple.
+
+### Not checked
+- Values weren't compared with professional estimates. They depend on the assumptions, so treat the base case
+  as a starting point.
+
+### Worth knowing
+- Banks, insurers and property trusts have no cash flow model, and are compared on P/E and P/B.
+- Funds, most foreign companies, and a few with several share classes (Berkshire Hathaway, Visa)
+  can't be covered.
+- Automatic peers follow old industry codes. Check them before you rely on the comparison.
+
+## Phase 7: Forward testing and paper portfolios (2026-12-03)
+
+### Added
+- **Forward tests:** "Start forward test" on a report freezes the code and settings. From then on
+  every decision is logged after the market closes and fills at the next open. The page compares
+  the result with what the backtest led you to expect.
+- **A log that shows tampering:** each entry contains the hash of the one before. If one is changed, the
+  test is marked as altered.
+- **Daily updates:** while the app runs, it fetches new prices after each close. If it was off, it
+  catches up and marks those decisions as late. Turn it off with `TEARSHEET_SCHEDULER=false`.
+- **Paper portfolios:** buy and sell with pretend money, with the same report as a strategy. Trades entered for a
+  past date are marked as backdated.
+- Results now show a fourth step, Forward test. Deleted tests stay listed.
+
+### Checked
+- Deciding one day at a time gives exactly the same account as a backtest.
+- In Chrome, on a copy of the real data: starting a forward test and reading its first decision,
+  and creating a portfolio with three trades.
+
+### Not checked
+- No forward test has run for more than one real trading day yet. Later days are only tested with
+  made-up prices.
+
+### Tests for Phases 7, 8 and 9
+- 427 backend tests, up from 339, and 50 frontend tests, up from 32.
 
 ## Phase 6: Validation tools (2026-12-02)
 

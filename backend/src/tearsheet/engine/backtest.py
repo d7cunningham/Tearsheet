@@ -149,28 +149,8 @@ def run_weights(
     first, total = market.first_bar, len(market.dates)
     if weights.shape != market.close.shape:
         raise StrategyError("Weights must have one row per bar and one column per ticker")
-    hold = np.isnan(weights).all(axis=1)
-    targets = np.ascontiguousarray(np.nan_to_num(weights, nan=0.0, posinf=np.inf, neginf=-np.inf))
-    gross = np.abs(targets).sum(axis=1)
-    over = np.flatnonzero(~(gross[first:] <= config.max_leverage + 1e-9))
-    if over.size:
-        bar = first + int(over[0])
-        raise StrategyError(
-            f"Target weights on {_day(market, bar)} add up to {gross[bar]:.4f}, above "
-            f"max_leverage {config.max_leverage}"
-        )
-
-    decide = decision_bars(market.dates, schedule, first)
-    decide[list(also_decide)] = True
-    decide &= ~hold
-    if schedule == "on_change":
-        previous: npt.NDArray[np.float64] | None = None
-        for t in range(first, total):
-            if hold[t]:
-                continue
-            decide[t] = previous is None or not np.array_equal(targets[t], previous)
-            previous = targets[t]
-
+    targets, hold = check_weights(weights, market, config)
+    decide = weight_decisions(targets, hold, market, schedule, also_decide)
     shape = targets.shape
     equity, cash = np.zeros(total), np.zeros(total)
     positions, traded, fills, fees = (np.zeros(shape) for _ in range(4))
@@ -188,8 +168,48 @@ def run_weights(
         for i, ticker in enumerate(market.tickers)
         if targets[t, i] or positions[-1, i]
     }
-    history = _History(equity, cash, positions, traded, fills, fees, events)
-    return _build_result(market, config, history, account, open_orders)
+    history = BacktestHistory(equity, cash, positions, traded, fills, fees, events)
+    return build_result(market, config, history, account, open_orders)
+
+
+def check_weights(
+    weights: Matrix, market: Market, config: BacktestConfig
+) -> tuple[Matrix, npt.NDArray[np.bool_]]:
+    """Return weights without gaps, and which bars leave the portfolio alone."""
+    first = market.first_bar
+    hold = np.isnan(weights).all(axis=1)
+    targets = np.ascontiguousarray(np.nan_to_num(weights, nan=0.0, posinf=np.inf, neginf=-np.inf))
+    gross = np.abs(targets).sum(axis=1)
+    over = np.flatnonzero(~(gross[first:] <= config.max_leverage + 1e-9))
+    if over.size:
+        bar = first + int(over[0])
+        raise StrategyError(
+            f"Target weights on {_day(market, bar)} add up to {gross[bar]:.4f}, above "
+            f"max_leverage {config.max_leverage}"
+        )
+    return targets, hold
+
+
+def weight_decisions(
+    targets: Matrix,
+    hold: npt.NDArray[np.bool_],
+    market: Market,
+    schedule: Schedule,
+    also_decide: Sequence[int] = (),
+) -> npt.NDArray[np.bool_]:
+    """Mark the bars on which target weights turn into orders."""
+    first, total = market.first_bar, len(market.dates)
+    decide = decision_bars(market.dates, schedule, first)
+    decide[list(also_decide)] = True
+    decide &= ~hold
+    if schedule == "on_change":
+        previous: npt.NDArray[np.float64] | None = None
+        for t in range(first, total):
+            if hold[t]:
+                continue
+            decide[t] = previous is None or not np.array_equal(targets[t], previous)
+            previous = targets[t]
+    return decide
 
 
 # Event-driven strategies
@@ -217,7 +237,7 @@ def _run_events(
     position, last_price = np.zeros(n), np.full(n, np.nan)
     account = np.zeros(4)
     account[kernel.CASH] = config.initial_cash
-    history = _History.empty(total, n)
+    history = BacktestHistory.empty(total, n)
     nothing = _Orders(0, np.zeros(n, dtype=np.int8), np.zeros(n))
     queue: deque[_Orders] = deque()
 
@@ -247,7 +267,7 @@ def _run_events(
             config.max_leverage,
         )
         strategy.on_bar(BarData(market, t), portfolio)
-        placed = _collect(portfolio, t + config.delay, n)
+        placed = collect_orders(portfolio, t + config.delay, n)
         if placed:
             queue.append(placed)
 
@@ -261,10 +281,10 @@ def _run_events(
         for i in np.flatnonzero(orders.kind)
         if orders.value[i] or position[i]
     }
-    return _build_result(market, config, history, account, open_orders)
+    return build_result(market, config, history, account, open_orders)
 
 
-def _collect(portfolio: Portfolio, due: int, n: int) -> _Orders | None:
+def collect_orders(portfolio: Portfolio, due: int, n: int) -> _Orders | None:
     if not portfolio._weights and not portfolio._shares:
         return None
     orders = _Orders(due, np.zeros(n, dtype=np.int8), np.zeros(n))
@@ -281,7 +301,7 @@ def _collect(portfolio: Portfolio, due: int, n: int) -> _Orders | None:
 
 
 @dataclass
-class _History:
+class BacktestHistory:
     equity: npt.NDArray[np.float64]
     cash: npt.NDArray[np.float64]
     positions: Matrix
@@ -291,7 +311,7 @@ class _History:
     events: npt.NDArray[np.int8]
 
     @classmethod
-    def empty(cls, total: int, n: int) -> "_History":
+    def empty(cls, total: int, n: int) -> "BacktestHistory":
         return cls(
             equity=np.zeros(total),
             cash=np.zeros(total),
@@ -303,10 +323,10 @@ class _History:
         )
 
 
-def _build_result(
+def build_result(
     market: Market,
     config: BacktestConfig,
-    history: _History,
+    history: BacktestHistory,
     account: npt.NDArray[np.float64],
     open_orders: dict[str, str],
 ) -> BacktestResult:
@@ -346,7 +366,9 @@ def _build_result(
     )
 
 
-def _warnings(market: Market, history: _History, account: npt.NDArray[np.float64]) -> list[str]:
+def _warnings(
+    market: Market, history: BacktestHistory, account: npt.NDArray[np.float64]
+) -> list[str]:
     messages = []
     if account[kernel.RUINED]:
         bar = market.first_bar + int(np.argmax(history.equity[market.first_bar :] <= 0))

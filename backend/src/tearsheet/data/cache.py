@@ -4,9 +4,12 @@ Each ticker's prices and each company's filed facts live in one file. Writes go 
 temporary file first, so an interrupted update can't leave a half-written cache.
 """
 
+import gzip
 import json
 import os
+import re
 import tempfile
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -132,6 +135,63 @@ class Cache:
             return {}
         companies: dict[str, int] = json.loads(path.read_text(encoding="utf-8"))
         return companies
+
+    def has_frame(self, name: str) -> bool:
+        """Whether a reference table has been stored."""
+        return (self.root / f"{name}.parquet").exists()
+
+    def write_frame(self, name: str, frame: pd.DataFrame) -> None:
+        """Store a reference table, such as the list of industries."""
+        _write_parquet(frame, self.root / f"{name}.parquet")
+
+    def read_frame(self, name: str) -> pd.DataFrame:
+        """Return a reference table."""
+        return _query("SELECT * FROM read_parquet(?)", str(self.root / f"{name}.parquet"))
+
+    def frame_age_days(self, name: str) -> float:
+        """Return the days since a reference table was stored, or infinity without one."""
+        path = self.root / f"{name}.parquet"
+        return (time.time() - path.stat().st_mtime) / 86_400 if path.exists() else float("inf")
+
+    # Companies and their filings
+
+    def write_profile(self, cik: int, profile: dict[str, Any]) -> None:
+        """Store a company's details and list of filings."""
+        write_bytes(self.root / "companies" / f"{cik:010d}.json", json.dumps(profile).encode())
+
+    def read_profile(self, cik: int) -> dict[str, Any] | None:
+        """Return a company's details and list of filings, or None if never downloaded."""
+        path = self.root / "companies" / f"{cik:010d}.json"
+        if not path.exists():
+            return None
+        profile: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        return profile
+
+    def _document_path(self, cik: int, accession: str, name: str) -> Path:
+        # Names come from the SEC, and become part of a path.
+        safe = re.sub(r"[^A-Za-z0-9._-]", "_", f"{accession}_{name}")
+        return self.root / "filings" / f"{cik:010d}" / f"{safe}.gz"
+
+    def write_document(self, cik: int, accession: str, name: str, content: bytes) -> None:
+        """Store a file of a filing. Filings never change, so this is kept for good."""
+        write_bytes(self._document_path(cik, accession, name), gzip.compress(content, 6))
+
+    def read_document(self, cik: int, accession: str, name: str) -> bytes | None:
+        """Return a file of a filing, or None if never downloaded."""
+        path = self._document_path(cik, accession, name)
+        return gzip.decompress(path.read_bytes()) if path.exists() else None
+
+
+def write_bytes(path: Path, content: bytes) -> None:
+    """Replace a file in one step, so that it is never half-written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(content)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def _query(sql: str, *parameters: Any) -> pd.DataFrame:  # noqa: ANN401

@@ -1,8 +1,14 @@
 import { lazy, Suspense } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 
+import { CompaniesPage } from "./companies/CompaniesPage";
+import { CompanyPage } from "./companies/CompanyPage";
 import { DataPage } from "./DataPage";
 import { StrategiesPage } from "./editor/StrategiesPage";
+import { ForwardPage } from "./live/ForwardPage";
+import { ForwardTestPage } from "./live/ForwardTestPage";
+import { PortfolioPage } from "./live/PortfolioPage";
+import { PortfoliosPage } from "./live/PortfoliosPage";
 import { ReportPage } from "./report/ReportPage";
 import { ResultsPage } from "./results/ResultsPage";
 import { type HealthState, useHealth } from "./useHealth";
@@ -30,14 +36,18 @@ const QUANT: Feature[] = [
     path: "/results",
     also: ["/backtests/", "/validation/"],
   },
-  { name: "Forward tests", summary: "Frozen code, append-only signal log", phase: 7 },
-  { name: "Paper portfolios", summary: "Positions marked to market daily", phase: 7 },
+  { name: "Forward tests", summary: "Frozen code, append-only signal log", phase: 7, path: "/forward" },
+  { name: "Paper portfolios", summary: "Your own trades, marked to market daily", phase: 7, path: "/portfolios" },
   { name: "Data", summary: "Download prices and SEC financials", phase: 5, path: "/data" },
 ];
 
 const RESEARCH: Feature[] = [
-  { name: "Company reports", summary: "DCF, comparables and scenarios", phase: 8 },
-  { name: "Filings", summary: "10-K diffs, insider trades, earnings quality", phase: 9 },
+  {
+    name: "Company reports",
+    summary: "Valuation, business, filings and your thesis",
+    phase: 8,
+    path: "/companies",
+  },
   { name: "Investibility score", summary: "Sector percentiles, every weight shown", phase: 11 },
   { name: "Sectors", summary: "Score distribution and ranked names", phase: 12 },
 ];
@@ -77,6 +87,12 @@ export function App() {
             }
           />
           <Route path="validation/:id" element={<ValidationPage />} />
+          <Route path="forward" element={<ForwardPage />} />
+          <Route path="forward/:id" element={<ForwardTestPage />} />
+          <Route path="portfolios" element={<PortfoliosPage />} />
+          <Route path="portfolios/:id" element={<PortfolioPage />} />
+          <Route path="companies" element={<CompaniesPage />} />
+          <Route path="companies/:ticker/:tab?" element={<CompanyPage />} />
           <Route path="data" element={<DataPage />} />
           <Route path="results" element={<ResultsPage />} />
           {/* These had their own pages before. */}

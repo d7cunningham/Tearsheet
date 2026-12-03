@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,6 +14,7 @@ from tearsheet.api.app import create_app
 from tearsheet.config import Settings, get_settings
 from tearsheet.data.cache import Cache
 from tearsheet.data.errors import ProviderError
+from tearsheet.data.update import Update
 from tearsheet.data.yahoo import YahooPrices
 from tearsheet.research_log import ResearchLog
 from tests.test_cli import random_factors_file
@@ -38,7 +40,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
     Cache(tmp_path / "storage").write_prices("AAA", price_frame(prices.tolist(), "2018-01-01"))
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: Settings(
-        storage_dir=tmp_path / "storage", strategies_dir=tmp_path / "strategies"
+        storage_dir=tmp_path / "storage", strategies_dir=tmp_path / "strategies", scheduler=False
     )
     headers = {"X-Tearsheet": "1"}
     with TestClient(app, base_url="http://localhost", headers=headers) as client:
@@ -244,3 +246,53 @@ def test_download(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     assert [row["ticker"] for row in listed["tickers"]] == ["AAA", "NEW"]
     assert listed["tickers"][1]["days"] == 3
     assert client.post("/api/data", json={"tickers": ["../x"]}).status_code == 400
+
+
+# Forward tests and portfolios
+
+
+def test_forward_test_lifecycle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    days = pd.bdate_range("2018-01-01", pd.Timestamp.now().normalize())
+    recent = price_frame((100 + np.arange(len(days)) * 0.1).tolist(), "2018-01-01")
+    monkeypatch.setattr(YahooPrices, "fetch", lambda *_: recent)
+    for module in ("api.runs", "daily"):
+        monkeypatch.setattr(
+            f"tearsheet.{module}.update_factors", lambda _: Update("-", "factors", True, "")
+        )
+    report_id = run(client)["result"]["report_id"]
+    body = {"kind": "backtest", "report_id": report_id}
+    job = finish(client, client.post("/api/forward", json=body))
+    assert job["state"] == "done", job
+    url = f"/api/forward/{job['result']['forward_id']}"
+    view = client.get(url).json()
+    assert (view["name"], view["status"], view["days"]) == ("Hold", "running", 1)
+    assert view["waiting"] == {"AAA": "move to 100.0% of the account"}
+
+    again = finish(client, client.post("/api/forward", json=body))
+    assert "already" in again["error"]
+    assert finish(client, client.post("/api/forward/update"))["state"] == "done"
+    assert client.post(f"{url}/stop").json()["status"] == "stopped"
+    assert client.delete(url).status_code == 204
+    assert client.get(url).status_code == 404
+    listed = client.get("/api/forward").json()
+    assert (listed["tests"], len(listed["deleted"])) == ([], 1)
+    missing = client.post("/api/forward", json=body | {"report_id": "nope"})
+    assert missing.status_code == 404
+
+
+def test_portfolio_lifecycle(client: TestClient) -> None:
+    assert client.post("/api/portfolios", json={"name": "x"}).status_code == 424  # No SPY yet.
+    assert client.post("/api/portfolios", json={"name": " ", "benchmark": "AAA"}).status_code == 400
+    created = client.post("/api/portfolios", json={"name": "Mine", "benchmark": "AAA"})
+    url = f"/api/portfolios/{created.json()['id']}"
+    trades = f"{url}/trades"
+    assert client.post(trades, json={"ticker": "BBB", "shares": 1}).status_code == 424
+    assert client.post(trades, json={"ticker": "AAA", "shares": -1}).status_code == 400
+    view = client.post(trades, json={"ticker": "AAA", "shares": 5, "day": "2022-01-03"}).json()
+    assert view["holdings"][0]["shares"] == 5
+    assert view["report"]["benchmark"]["ticker"] == "AAA"
+    assert client.get("/api/portfolios").json()[0]["positions"] == 1
+    emptied = client.delete(f"{trades}/{view['trades'][0]['id']}").json()
+    assert emptied["holdings"] == []
+    assert client.delete(url).status_code == 204
+    assert client.get(url).status_code == 404

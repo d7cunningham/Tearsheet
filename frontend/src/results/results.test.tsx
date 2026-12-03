@@ -111,3 +111,17 @@ test("links a report to its validation, and says when the strategy has moved on"
   expect(screen.queryByRole("button", { name: "Validate" })).toBeNull();
   expect(screen.getByText(/earlier version/)).toBeTruthy();
 });
+
+test("a forward test started from a holdout expects what the validation found", async () => {
+  const fetch = serve([]);
+  fetch.mockImplementation(async (url: string, options?: RequestInit) => {
+    if (url === "/api/forward" && !options?.method) return Response.json({ tests: [], deleted: [] });
+    if (url === "/api/results") return Response.json([result("h", "holdout"), result("v", "validation")]);
+    return Response.json({ detail: "stop here" }, { status: 400 });
+  });
+  openProgress("h");
+  fireEvent.click(await screen.findByRole("button", { name: "Start forward test" }));
+  expect(await screen.findByText("stop here")).toBeTruthy();
+  const body = JSON.parse(fetch.mock.calls.at(-1)?.[1]?.body as string) as object;
+  expect(body).toEqual({ kind: "validation", report_id: "v" });
+});

@@ -27,6 +27,7 @@ import psutil
 from tearsheet.engine import errors, serialize
 from tearsheet.engine.config import BacktestConfig
 from tearsheet.engine.market import Market
+from tearsheet.engine.orders import Order
 from tearsheet.engine.result import BacktestResult
 
 _PASSED_THROUGH = ("PATH", "TMPDIR", "LANG", "NUMBA_CACHE_DIR")
@@ -105,6 +106,21 @@ def run_variants(
         _execute("variants", job, limits or Limits())
         curves: npt.NDArray[np.float64] = np.load(job / "curves.npy", allow_pickle=False)
         return curves
+
+
+def decide_orders(
+    source: str, market: Market, account: BacktestResult, since: int, limits: Limits | None = None
+) -> dict[int, dict[str, Order]]:
+    """Ask a strategy what it orders on each bar from `since` on. See `orders.decide`."""
+    with _job(source) as job:
+        serialize.write_market(market, job / "market.npz")
+        serialize.write_result(account, job / "account.npz")
+        (job / "since.json").write_text(json.dumps(since), encoding="utf-8")
+        answer, _ = _execute("decide", job, limits or Limits())
+    return {
+        int(bar): {ticker: Order(kind, float(value)) for ticker, (kind, value) in placed.items()}
+        for bar, placed in answer["orders"].items()
+    }
 
 
 @contextlib.contextmanager

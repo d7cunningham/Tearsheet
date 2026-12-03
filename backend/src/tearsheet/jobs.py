@@ -43,9 +43,12 @@ class Job:
 
 
 class Jobs:
-    """Runs jobs on a few threads. Strategies themselves run in their own processes."""
+    """Runs jobs on a few threads. Strategies themselves run in their own processes.
 
-    def __init__(self, workers: int = 2) -> None:
+    Downloads wait for each other, and while they do each takes up a thread.
+    """
+
+    def __init__(self, workers: int = 4) -> None:
         self._pool = ThreadPoolExecutor(workers, thread_name_prefix="job")
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
