@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { monaco } from "./monaco";
+import { rem } from "../report/TimeChart";
 
 interface Props {
   value: string;
@@ -27,8 +28,8 @@ export function CodeEditor({ value, onChange, onSave, onRun, problem }: Props) {
       theme: "tearsheet",
       ariaLabel: "Strategy code",
       automaticLayout: true,
-      fontSize: 13,
-      lineHeight: 21,
+      fontSize: Math.round(rem()),
+      lineHeight: Math.round(rem() * 1.65),
       fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
       minimap: { enabled: false },
       scrollBeyondLastLine: false,

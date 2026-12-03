@@ -20,7 +20,6 @@ export interface Result {
   saw_holdout: boolean;
   /** These are missing if the checks haven't run. */
   walk_forward_sharpe?: number | null;
-  deflated_probability?: number | null;
   out_of_sample_sharpe?: number | null;
 }
 

@@ -165,8 +165,8 @@ function News({ sentiment, company }: { sentiment: Company["sentiment"]; company
         <NewsPoints title="Positives" points={sentiment.positives} />
         <NewsPoints title="Concerns" points={sentiment.concerns} />
         <p className="note">
-          {sentiment.model} read {sentiment.read} headlines on {day(sentiment.created)} and labelled each one.{" "}
-          {sentiment.items.length} were about {company.ticker}. The score follows from the labels by a fixed rule, in which
+          {sentiment.model} read {sentiment.read} headlines on {day(sentiment.created)} and labelled the{" "}
+          {sentiment.items.length} about {company.ticker}. A reading is used for a day. The score follows from the labels by a fixed rule, in which
           newer ones count more. An AI can misread a headline, so the links lead to the sources.
         </p>
       </section>
@@ -223,7 +223,7 @@ function Estimates({ street }: { street: Analysts }) {
         <h2>Analysts' estimates</h2>
         <div className="scroll">
           <table>
-            <Headings names={["Period", "EPS", "Range", "EPS growth", "Revenue", "Revenue growth", "Analysts"]} />
+            <Headings names={["Period", "EPS", "Range", "EPS growth", "Revenue", "Revenue growth"]} />
             <tbody>
               {estimates.map((row) => (
                 <tr key={row.period}>
@@ -235,7 +235,6 @@ function Estimates({ street }: { street: Analysts }) {
                   <td className="number">{signedPercent(row.eps_growth)}</td>
                   <td className="number">{money(row.revenue)}</td>
                   <td className="number">{signedPercent(row.revenue_growth)}</td>
-                  <td className="number quiet">{row.analysts ?? "–"}</td>
                 </tr>
               ))}
             </tbody>

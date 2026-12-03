@@ -1,13 +1,17 @@
+import { useCallback, useMemo } from "react";
 import { Link } from "react-router";
 
-import { fetchCompanies, fetchResults } from "./api";
+import { fetchCompanies, fetchCompany, fetchReport, fetchResults } from "./api";
 import { RatingBadge } from "./companies/Rating";
+import { growth, returnLines } from "./companies/Report";
 import { TickerForm } from "./companies/TickerForm";
 import { day, decimal, dollars, signedPercent } from "./format";
 import { Headings, toneOf } from "./parts";
+import { toLines } from "./report/Performance";
+import { TimeChart } from "./report/TimeChart";
 import { useLoad } from "./useLoad";
 
-const SHOWN = 8;
+const SHOWN = 5;
 
 /** The two things this app does, with what was last done in each. */
 export function HomePage() {
@@ -34,8 +38,9 @@ function Backtester() {
           Open the backtester
         </Link>
       </p>
-      {results.length > 0 && (
+      {results[0] && (
         <>
+          <LatestBacktest key={results[0].id} id={results[0].id} />
           <h2>Latest backtests</h2>
           <div className="scroll">
             <table>
@@ -60,6 +65,60 @@ function Backtester() {
   );
 }
 
+const wholeDollars = (value: number) => dollars(value);
+
+function LatestBacktest({ id }: { id: string }) {
+  const state = useLoad(useCallback((signal: AbortSignal) => fetchReport(id, signal), [id]));
+  const report = state.kind === "ready" ? state.data : null;
+  const lines = useMemo(() => report && toLines(report, report.series.equity, report.series.benchmark), [report]);
+  if (!report || !lines) return null;
+  const { total_return: total } = report.metrics;
+  return (
+    <>
+      <p className="latest">
+        <Link to={`/backtests/${id}`}>{report.name}</Link>
+        <span className={toneOf(total)}>{signedPercent(total)}</span>
+        <span className="quiet">
+          {day(report.start)} to {day(report.end)}
+        </span>
+      </p>
+      <TimeChart
+        label="Account value of the latest backtest"
+        dates={report.series.dates}
+        lines={lines}
+        format={wholeDollars}
+        height={210}
+        logo
+      />
+    </>
+  );
+}
+
+function LatestReport({ ticker }: { ticker: string }) {
+  const state = useLoad(useCallback((signal: AbortSignal) => fetchCompany(ticker, signal), [ticker]));
+  const company = state.kind === "ready" ? state.data : null;
+  const lines = useMemo(() => company && returnLines(company), [company]);
+  if (!company || !lines) return null;
+  const { snapshot, prices } = company;
+  return (
+    <>
+      <p className="latest">
+        <Link to={`/research/${ticker}`}>{company.name}</Link>
+        <span>{dollars(snapshot.price, 2)}</span>
+        <span className={toneOf(snapshot.return_year)}>{signedPercent(snapshot.return_year)}</span>
+        <span className="quiet">over the past year</span>
+      </p>
+      <TimeChart
+        label="Total return of the latest company"
+        dates={prices.dates}
+        lines={lines}
+        format={growth}
+        height={210}
+      />
+    </>
+  );
+}
+
 function Research() {
   const state = useLoad(fetchCompanies);
   const reports = state.kind === "ready" ? state.data : [];
@@ -72,8 +131,9 @@ function Research() {
         says, news sentiment, valuation, financials and filings.
       </p>
       <TickerForm />
-      {latest.length > 0 && (
+      {latest[0] && (
         <>
+          <LatestReport key={latest[0].ticker} ticker={latest[0].ticker} />
           <h2>Latest reports</h2>
           <div className="scroll">
             <table>

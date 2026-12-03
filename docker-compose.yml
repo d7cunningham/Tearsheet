@@ -10,7 +10,7 @@ services:
       TEARSHEET_HOLDOUT_START: ${TEARSHEET_HOLDOUT_START:-}
       TEARSHEET_SCHEDULER: ${TEARSHEET_SCHEDULER:-true}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      TEARSHEET_AI_MODEL: ${TEARSHEET_AI_MODEL:-claude-opus-5-5}
+      TEARSHEET_AI_MODEL: ${TEARSHEET_AI_MODEL:-claude-haiku-5-5}
     volumes:
       - ./storage:/storage
       - ./strategies:/strategies

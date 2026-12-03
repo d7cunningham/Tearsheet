@@ -330,9 +330,22 @@ test("creating a report opens it", async () => {
   expect(posted(fetch, "/api/companies")).toEqual([{ ticker: "AAA" }]);
 });
 
+test("a report can be deleted from the list", async () => {
+  const row = { ticker: "AAA", name: "Example Inc", rating: null, target: null, created: "2026-12-01", price: 200 };
+  const fetch = open("/research", COMPANY, (url) => {
+    if (url === "/api/companies") return [row, { ...row, ticker: "BBB", name: "Other Inc" }];
+    return new Response(null, { status: 204 });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Delete report on AAA" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete report on AAA for good" }));
+  await waitFor(() => expect(screen.queryByText("Example Inc")).toBeNull());
+  expect(screen.getByText("Other Inc")).toBeTruthy();
+  expect(fetch.mock.calls.at(-1)).toMatchObject(["/api/companies/AAA", { method: "DELETE" }]);
+});
+
 test("the report begins with the rating, the target and how the score adds up", async () => {
   open("/research/AAA");
-  expect(await screen.findByText(/is rated Outperform, with a score of 64 out of 100/)).toBeTruthy();
+  expect(await screen.findByText(/is rated Outperform, with a score of 64.4 out of 100/)).toBeTruthy();
   expect(screen.getByText(/target of \$236 is 18% above the price of \$200.00/)).toBeTruthy();
   expect(screen.getByText(/average target of 20 Wall Street analysts is \$230/)).toBeTruthy();
   const added = screen.getByText("Adds").closest("table") as HTMLTableElement;

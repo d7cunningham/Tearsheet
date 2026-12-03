@@ -34,8 +34,8 @@ class Settings(BaseSettings):
     """Name and contact email sent to the SEC, which requires one from automated tools."""
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     """Lets Claude read the news for company reports. Without it they leave that part out."""
-    ai_model: str = "claude-opus-5-5"
-    """The Claude model that reads the news."""
+    ai_model: str = "claude-haiku-5-5"
+    """The Claude model that reads the news. This is the cheapest one."""
 
 
 @lru_cache

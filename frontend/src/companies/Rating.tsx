@@ -16,7 +16,7 @@ export function describeRating(company: Company, rating: Rating): string {
   const direction = rating.upside < 0 ? "below" : "above";
   const street = company.street;
   return (
-    `${company.name} is rated ${rating.rating}, with a score of ${decimal(rating.score, 0)} out of 100. ` +
+    `${company.name} is rated ${rating.rating}, with a score of ${decimal(rating.score, 1)} out of 100. ` +
     `The 12-month price target of ${dollars(rating.target)} is ${percent(Math.abs(rating.upside), 0)} ${direction} the price of ` +
     `${dollars(company.snapshot.price, 2)}. With dividends, that is an expected return of ${signedPercent(rating.expected_return, 0)}, ` +
     `when investors should require ${percent(rating.cost_of_equity, 0)} for the risk.` +

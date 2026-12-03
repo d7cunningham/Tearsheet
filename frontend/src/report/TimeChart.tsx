@@ -1,4 +1,5 @@
 import {
+  AreaSeries,
   BaselineSeries,
   ColorType,
   createChart,
@@ -22,6 +23,7 @@ interface Props {
   dates: string[];
   lines: Line[];
   format: (value: number) => string;
+  /** The least height in pixels on a small screen. It grows with the screen and its tile. */
   height: number;
   label: string;
   log?: boolean;
@@ -31,8 +33,14 @@ interface Props {
   logo?: boolean;
 }
 
-const COLORS = { gain: "#00c805", loss: "#ff5000", quiet: "#8f9399", grid: "#17191c", axis: "#8f9399" };
-const WASH = { gain: "rgba(0, 200, 5, 0.14)", loss: "rgba(255, 80, 0, 0.14)" };
+const COLORS = { gain: "#00c805", loss: "#ff5000", quiet: "#8f9399", grid: "rgba(255, 255, 255, 0.055)", axis: "#989ca3" };
+const WASH = {
+  gain: ["rgba(0, 200, 5, 0.34)", "rgba(0, 200, 5, 0)"],
+  loss: ["rgba(255, 80, 0, 0.34)", "rgba(255, 80, 0, 0)"],
+} as const;
+
+/** The size of text in the stylesheet, which a canvas doesn't inherit. */
+export const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 13;
 
 /** The main line is red if it ended lower than it began, or if it is filled and goes below zero. */
 function toneOf(line: Line | undefined, fill: boolean): "gain" | "loss" {
@@ -55,12 +63,12 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
         background: { type: ColorType.Solid, color: "transparent" },
         textColor: COLORS.axis,
         fontFamily: '"Inter Variable", system-ui, sans-serif',
-        fontSize: 12,
+        fontSize: Math.round(rem() * 0.92),
         attributionLogo: logo,
       },
       grid: { vertLines: { visible: false }, horzLines: { color: COLORS.grid } },
       // A fixed width keeps the time axes of stacked charts aligned.
-      rightPriceScale: { borderVisible: false, minimumWidth: 96 },
+      rightPriceScale: { borderVisible: false, minimumWidth: Math.round(rem() * 7.4) },
       timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true, minBarSpacing: 0.01 },
       crosshair: {
         horzLine: { visible: false, labelVisible: false },
@@ -88,16 +96,23 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
               baseValue: { type: "price", price: 0 },
               topLineColor: COLORS[tone],
               bottomLineColor: COLORS[tone],
-              topFillColor1: WASH[tone],
-              topFillColor2: WASH[tone],
-              bottomFillColor1: WASH[tone],
-              bottomFillColor2: WASH[tone],
+              topFillColor1: WASH[tone][0],
+              topFillColor2: WASH[tone][1],
+              bottomFillColor1: WASH[tone][1],
+              bottomFillColor2: WASH[tone][0],
             })
-          : created.addSeries(LineSeries, {
-              ...shared,
-              color: line.emphasis ? COLORS[tone] : COLORS.quiet,
-              lineStyle: line.dashed ? LineStyle.Dashed : LineStyle.Solid,
-            });
+          : line.emphasis
+            ? created.addSeries(AreaSeries, {
+                ...shared,
+                lineColor: COLORS[tone],
+                topColor: WASH[tone][0],
+                bottomColor: WASH[tone][1],
+              })
+            : created.addSeries(LineSeries, {
+                ...shared,
+                color: COLORS.quiet,
+                lineStyle: line.dashed ? LineStyle.Dashed : LineStyle.Solid,
+              });
       series.setData(dates.map((time, i) => ({ time, value: line.values[i] ?? 0 })));
     }
     created.timeScale().fitContent();
@@ -132,7 +147,9 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
           </span>
         ))}
       </figcaption>
-      <div ref={container} style={{ height }} />
+      <div className="chart-plot" style={{ minHeight: `${height / 15}rem` }}>
+        <div ref={container} />
+      </div>
     </figure>
   );
 }

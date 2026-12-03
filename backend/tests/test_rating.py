@@ -47,7 +47,7 @@ def test_target_by_hand() -> None:
     assert similar.value == pytest.approx(100 * 1.08)
     assert "forward P/E of 15.0x and EV/EBITDA" in similar.detail
     assert cash.value == pytest.approx(108)
-    fair = 0.35 * 150 + 0.35 * 108 + 0.30 * 108
+    fair = 0.60 * 150 + 0.15 * 108 + 0.25 * 108
     assert target.fair_value == pytest.approx(fair)
     # Half of the way from where the price would be anyway.
     assert target.price == pytest.approx((108 + fair) / 2)
@@ -57,7 +57,7 @@ def test_target_by_hand() -> None:
 def test_missing_methods_pass_their_weight_on() -> None:
     target = set_target(replace(INPUTS, cash_flow_value=None), CHEAP)
     assert target is not None
-    assert [method.weight for method in target.methods] == [0.5, 0.5]
+    assert [method.weight for method in target.methods] == pytest.approx([0.8, 0.2])
     # One that says the shares are worth less than nothing isn't used either.
     negative = set_target(replace(INPUTS, cash_flow_value=-20.0), CHEAP)
     assert negative == target

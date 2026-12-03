@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
 
+import type { Company } from "../api";
 import { day, dollars, money, percent, times } from "../format";
 import { Fact, Warnings } from "../parts";
 import { type Line, TimeChart } from "../report/TimeChart";
@@ -10,19 +11,19 @@ import { Components, describeRating } from "./Rating";
 import { Tone } from "./Street";
 import { ValueRanges } from "./ValueRanges";
 
-const growth = (value: number) => `${value < 100 ? "−" : "+"}${Math.abs(value - 100).toFixed(1)}%`;
+export const growth = (value: number) => `${value < 100 ? "−" : "+"}${Math.abs(value - 100).toFixed(1)}%`;
+
+/** The company and the market, both starting at 100. */
+export const returnLines = ({ ticker, prices }: Company): Line[] => [
+  { name: ticker, values: prices.company, emphasis: true },
+  { name: "SPY", values: prices.market, emphasis: false },
+];
 
 /** The first page of the note: the rating, the reasons for it and the main figures. */
 export function Report({ company, rebuild, busy }: TabProps) {
   const { snapshot, prices, filings, rating, sentiment, ticker } = company;
   const { multiples } = snapshot;
-  const lines = useMemo<Line[]>(
-    () => [
-      { name: ticker, values: prices.company, emphasis: true },
-      { name: "SPY", values: prices.market, emphasis: false },
-    ],
-    [ticker, prices],
-  );
+  const lines = useMemo(() => returnLines(company), [company]);
   const flags = filings.quality.filter((check) => check.status === "flag");
 
   return (

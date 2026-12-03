@@ -1,7 +1,7 @@
 """What others say about a company: Yahoo's analyst data, Reddit and the AI reading of the news."""
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -196,13 +196,11 @@ HEADLINES = [
 
 def judged(*stances: str | None) -> list[dict[str, Any]]:
     """Judgements numbered from 1. None is an item that isn't about the company."""
-    return [
-        {"item": n, "about_company": stance is not None, "stance": stance or "neutral"}
-        for n, stance in enumerate(stances, 1)
-    ]
+    return [{"item": n, "stance": stance} for n, stance in enumerate(stances, 1) if stance]
 
 
 READING = {
+    "about_company": [1, 2, 3, 4],
     "judgements": judged("positive", "positive", "neutral", "very negative", None),
     "summary": "Mixed.",
     "positives": [{"text": "Good sales.", "items": [1, 2, 9]}],
@@ -287,15 +285,18 @@ def test_sentiment_follows_from_the_labels(tmp_path: Path) -> None:
     assert found["positives"] == [{"text": "Good sales.", "items": [1, 2]}]
     assert found["concerns"] == []
 
-    assert is_read(cache, "AAA", HEADLINES, "claude-test")
-    assert not is_read(cache, "AAA", HEADLINES[1:], "claude-test")
-    assert not is_read(cache, "AAA", HEADLINES, "another-model")
+    soon, later = (datetime(2026, 3, day, 9, tzinfo=UTC) for day in (3, 4))
+    assert is_read(cache, "AAA", HEADLINES[1:], "claude-test", soon)
+    assert is_read(cache, "AAA", HEADLINES, "claude-test", later)
+    assert not is_read(cache, "AAA", HEADLINES[1:], "claude-test", later)
+    assert not is_read(cache, "AAA", HEADLINES, "another-model", soon)
     assert build_sentiment(cache, "AAA", TODAY, "Off.") == {"reason": "Off."}
 
 
 def test_odd_labels_are_ignored(tmp_path: Path) -> None:
-    labels = judged("positive", "positive", "positive", None, None)
-    labels += [{"item": n, "about_company": True, "stance": "very negative"} for n in (0, 6, 99)]
+    # One that it labelled without counting it as about the company has no effect.
+    labels = judged("positive", "positive", "positive", None, "very negative")
+    labels += [{"item": n, "stance": "very negative"} for n in (0, 6, 99)]
     found = build_sentiment(stored(tmp_path, READING | {"judgements": labels}), "AAA", TODAY)
     assert (found["positive"], found["negative"]) == (3, 0)
 

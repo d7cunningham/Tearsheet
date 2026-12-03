@@ -22,7 +22,8 @@ from tearsheet.engine.errors import EngineError
 from tearsheet.research.financials import ratio
 from tearsheet.research.measures import CompanyMeasures, PriceHistory
 
-HISTORY, PEERS, CASH_FLOW = 0.35, 0.35, 0.30
+# Similar companies count least, because they are often a poor match.
+HISTORY, PEERS, CASH_FLOW = 0.60, 0.15, 0.25
 
 _YEARS = 5
 _LEAST_MONTHS = 24

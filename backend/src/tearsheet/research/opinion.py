@@ -1,7 +1,7 @@
 """What others think of a company: analysts, the press and other investors."""
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from tearsheet.data.cache import Cache
@@ -22,6 +22,7 @@ LEAST_ITEMS = 3
 _HALF_LIFE = 14
 _CAUTION = 3
 _FRESH_TARGETS = 90
+_REREAD_AFTER = timedelta(days=1)
 
 
 def street_measures(street: dict[str, Any] | None, price: float) -> dict[str, float | None]:
@@ -85,10 +86,18 @@ def store_reading(
     )
 
 
-def is_read(cache: Cache, ticker: str, news: Sequence[dict[str, Any]], model: str) -> bool:
-    """Whether these headlines were read before, as reading them again would only cost money."""
+def is_read(
+    cache: Cache, ticker: str, news: Sequence[dict[str, Any]], model: str, now: datetime
+) -> bool:
+    """Whether a reading can be used again, as another would cost money and change little.
+
+    That is for a day, or for as long as the headlines stay the same.
+    """
     stored = cache.read_opinion(NEWS, ticker)
-    return stored is not None and stored["news"] == list(news) and stored["model"] == model
+    if stored is None or stored["model"] != model:
+        return False
+    recent = now - datetime.fromisoformat(stored["created"]) < _REREAD_AFTER
+    return recent or stored["news"] == list(news)
 
 
 def build_sentiment(
@@ -105,7 +114,7 @@ def build_sentiment(
     items = [
         row | {"number": number, "stance": labels[number].stance}
         for number, row in enumerate(news, 1)
-        if number in labels and labels[number].about_company
+        if number in labels and number in reading.about_company
     ]
     if len(items) < LEAST_ITEMS:
         return {"reason": f"Only {len(items)} recent headlines were about the company itself."}

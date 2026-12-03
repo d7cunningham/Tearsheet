@@ -328,8 +328,9 @@ def test_news_is_read_once_and_counts(desk: ResearchDesk) -> None:
 
 def test_a_failed_reading_never_shows_an_older_one(desk: ResearchDesk) -> None:
     desk.refresh("AAA", replace(sources(), reader=reader()[0]))
-    broken = replace(sources(), reader=reader(status=401)[0], street=FakeStreet(news=4))
-    desk.refresh("AAA", broken)
+    broken = reader(status=401)[0]
+    broken.model = "another-model"  # So that the last reading can't be used again.
+    desk.refresh("AAA", replace(sources(), reader=broken))
     assert "didn't accept the API key" in desk.read("AAA")["sentiment"]["reason"]
 
 

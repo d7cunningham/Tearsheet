@@ -13,9 +13,8 @@ const COLUMNS = [
   "Per year",
   "Sharpe",
   "Worst fall",
-  "Walk-forward Sharpe",
-  "Deflated Sharpe",
-  "Out-of-sample Sharpe",
+  "Walk-forward",
+  "Out-of-sample",
   "Run on",
   "",
 ];
@@ -45,6 +44,7 @@ export function Results() {
           </table>
         </div>
       )}
+      {results.length > 0 && <p className="note">Walk-forward and out-of-sample are Sharpe ratios too.</p>}
       {results.some((result) => result.saw_holdout) && (
         <p className="note">* Ran into the out-of-sample period, so it isn't comparable with the others.</p>
       )}
@@ -66,7 +66,6 @@ function Row({ result, onDeleted }: { result: Result; onDeleted: () => void }) {
       <td className="number">{decimal(result.sharpe)}</td>
       <td className="number">{percent(result.max_drawdown)}</td>
       <td className="number">{decimal(result.walk_forward_sharpe)}</td>
-      <td className="number">{percent(result.deflated_probability, 0)}</td>
       <td className="number">{decimal(result.out_of_sample_sharpe)}</td>
       <td className="number quiet">{day(result.created)}</td>
       <td className="number">

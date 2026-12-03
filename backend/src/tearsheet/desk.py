@@ -363,15 +363,16 @@ class ResearchDesk:
                 "Reading the news is off. Set ANTHROPIC_API_KEY in .env to turn it on. "
                 "Its weight in the rating goes to the other components."
             )
-        if is_read(self._cache, ticker, news, reader.model):
+        now = datetime.now(UTC)
+        if is_read(self._cache, ticker, news, reader.model, now):
             return None
         sources.step("Claude is reading the news")
         try:
             reading = reader.read(load_profile(self._cache, ticker).name, ticker, news)
         except DataError as error:
             return f"{error}. Its weight in the rating goes to the other components."
-        now = datetime.now(UTC).isoformat(timespec="seconds")
-        store_reading(self._cache, ticker, news, reading, reader.model, now)
+        created = now.isoformat(timespec="seconds")
+        store_reading(self._cache, ticker, news, reading, reader.model, created)
         return None
 
     def _fetch_filings(self, profile: Profile, sources: Sources) -> int:

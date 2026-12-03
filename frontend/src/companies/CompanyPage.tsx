@@ -155,7 +155,7 @@ function CompanyView({ loaded }: { loaded: Company }) {
             <Stat name="Upside" value={signedPercent(rating.upside, 0)} tone={toneOf(rating.upside)}>
               {signedPercent(rating.expected_return, 0)} with dividends
             </Stat>
-            <Stat name="Rating score" value={decimal(rating.score, 0)}>
+            <Stat name="Rating score" value={decimal(rating.score, 1)}>
               Out of 100
             </Stat>
             <Stat name="Wall Street target" value={street?.target ? dollars(street.target) : "–"}>

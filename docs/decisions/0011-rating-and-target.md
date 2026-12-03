@@ -31,11 +31,16 @@ then size. They can be changed in the Valuation tab.
 
 | Method | Weight |
 |---|---|
-| Its own five-year median P/E (or P/S) on the growth that analysts expect | 35% |
-| Multiples of similar companies, on next year's earnings where known | 35% |
-| Cash flow model, base case | 30% |
+| Its own five-year median P/E (or P/S) on the growth that analysts expect | 60% |
+| Multiples of similar companies, on next year's earnings where known | 15% |
+| Cash flow model, base case | 25% |
 
-A method that can't be used passes its weight to the others. Wall Street's targets aren't used, so that the
+The company's own history counts most. It compares the company with itself, and analysts also mostly put a multiple on
+expected earnings. Similar companies count least because they are often a poor match: Apple is compared with Dell and HP. The
+cash flow model is a check that doesn't depend on past prices. The weights were 35%, 35% and 30% at first.
+
+A method that can't be used passes its weight to the others, in proportion. So similar companies get 20% for a
+bank, which has no cash flow model, and more if the company's own history is missing. Wall Street's targets aren't used, so that the
 two can be compared.
 
 **Half of the gap closes in a year.** Prices rarely move all the way to an estimate, and the market may know
@@ -49,7 +54,12 @@ weight there is no rating.
 
 **The news score:** labels count from -2 to 2, and half as much every two weeks. Three neutral
 headlines are added, so that a few can't move it far. Fewer than three about the company give no score.
-The same headlines are never sent twice. Only the company's name, ticker and the headlines are sent.
+Only the company's name, ticker and the headlines are sent.
+
+**The cheapest model is enough for labelling.** Claude Haiku 5.5 at low effort cost $0.0014 each for Apple and Crocs,
+with 40 headlines, about 6,000 tokens in and 1,600 out. Medium effort gave nearly the same labels. Asked to label only
+relevant items, the model first labelled all 40, so it now lists the relevant ones before labelling them. A reading is
+used again for a day, or for as long as the headlines stay the same. Batches would halve the price, but can take up to a day.
 
 ## Sources
 
@@ -64,6 +74,8 @@ The same headlines are never sent twice. Only the company's name, ticker and the
 - **Neither the weights nor the target have been tested on the past.** Free sources don't have past estimates
   and headlines. The score of note 10 shares many measures and didn't predict returns.
 - A company near a cut-off can change its rating because of one component. The score is always shown.
+- **The company's own history assumes that the share returns to its usual multiple.** For companies that used to be valued
+  much higher, such as Etsy and Nvidia, that gives very high values, and with 60% of the weight a high target.
 - When the methods disagree widely, the target means little. The report warns if the highest is over
   2.5 times the lowest.
 - A model can misread a headline, and its labels can differ slightly between runs.

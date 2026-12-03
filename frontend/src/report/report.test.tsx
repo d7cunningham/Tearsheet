@@ -110,7 +110,6 @@ const RESULT: Result = {
   max_drawdown: -0.2,
   saw_holdout: false,
   walk_forward_sharpe: 0.42,
-  deflated_probability: 0.83,
   out_of_sample_sharpe: null,
 };
 
@@ -235,7 +234,7 @@ test("every backtest is one line with all of its checks, and can be deleted", as
   const old: Result = { ...RESULT, id: "o", name: "Older", saw_holdout: true, walk_forward_sharpe: undefined };
   const fetch = open("/backtester", { "/api/results": [RESULT, old] });
   const row = (await screen.findByRole("link", { name: "Idea" })).closest("tr") as HTMLTableRowElement;
-  expect([...row.cells].slice(2, 8).map((cell) => cell.textContent)).toEqual(["+10.0%", "0.60", "−20.0%", "0.42", "83%", "–"]);
+  expect([...row.cells].slice(2, 7).map((cell) => cell.textContent)).toEqual(["+10.0%", "0.60", "−20.0%", "0.42", "–"]);
   expect(screen.getByText(/Ran into the out-of-sample period/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Delete Idea backtest from 1 Dec 2026" }));

@@ -1,19 +1,22 @@
 import type { Company } from "../api";
-import { dollars } from "../format";
+import { dollars, signedPercent } from "../format";
+import { toneOf } from "../parts";
 
 interface Range {
   name: string;
   detail: string;
   low: number;
-  middle: number | null;
+  middle: number;
   high: number;
 }
 
-/** Every estimate of what a share is worth, on one scale next to its price. */
+const PRICE = "Share price";
+
+/** Every estimate of what a share is worth, on one scale and against its price. */
 export function ValueRanges({ company }: { company: Company }) {
   const { price, low, high } = company.snapshot;
   const rows = ranges(company);
-  const all = [{ name: "Price over the past year", detail: "Lowest to highest", low, middle: null, high }, ...rows];
+  const all = [{ name: PRICE, detail: "Now, and the lowest and highest of a year", low, middle: price, high }, ...rows];
   const bottom = Math.min(0, ...all.map((row) => row.low));
   const top = Math.max(price, ...all.map((row) => row.high)) * 1.04;
   const at = (value: number) => `${((value - bottom) / (top - bottom)) * 100}%`;
@@ -21,13 +24,6 @@ export function ValueRanges({ company }: { company: Company }) {
   return (
     <>
       <div className="ranges">
-        <div className="ranges-head" aria-hidden="true">
-          <span />
-          <span className="ranges-price">
-            <span style={{ left: at(price) }}>Price {dollars(price)}</span>
-          </span>
-          <span />
-        </div>
         {all.map((row) => (
           <div key={row.name} className="ranges-row">
             <div>
@@ -35,14 +31,16 @@ export function ValueRanges({ company }: { company: Company }) {
               <span className="hint">{row.detail}</span>
             </div>
             <div className="ranges-track" aria-hidden="true">
-              <span className="ranges-now" style={{ left: at(price) }} />
               {row.high > row.low && (
                 <span className="ranges-bar" style={{ left: at(row.low), width: `calc(${at(row.high)} - ${at(row.low)})` }} />
               )}
-              {row.middle !== null && <span className="ranges-middle" style={{ left: at(row.middle) }} />}
+              <span className={`ranges-middle ${row.name === PRICE ? "price" : ""}`} style={{ left: at(row.middle) }} />
             </div>
             <div className="number">
-              {row.middle !== null && <strong>{dollars(row.middle)}</strong>}
+              <strong>{dollars(row.middle)}</strong>
+              {row.name !== PRICE && (
+                <span className={toneOf(row.middle / price - 1)}> {signedPercent(row.middle / price - 1, 0)}</span>
+              )}
               {row.high > row.low && (
                 <span className="hint">
                   {dollars(row.low)} to {dollars(row.high)}

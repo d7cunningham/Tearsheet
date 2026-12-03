@@ -163,9 +163,10 @@ the rating as a structured summary and not as a forecast. The
 
 ### News sentiment
 
-Claude reads up to 40 recent headlines and labels each one from very negative to very positive. A
+Claude reads up to 40 recent headlines, picks those about the company and labels them from very negative to very
+positive. A
 fixed rule turns the labels into the score, and the report links to every headline. This is
-the only part that uses AI. It is optional and costs a few cents per report: set `ANTHROPIC_API_KEY`
+the only part that uses AI. It is optional and costs about $0.0015 per report with Claude Haiku 5.5, the default: set `ANTHROPIC_API_KEY`
 in `.env`. Without a key, its weight goes to the other components.
 
 ![Wall Street's ratings, targets and estimates](docs/images/street.png)

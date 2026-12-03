@@ -23,6 +23,35 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 13 | AI context section (optional) | Partly done: news sentiment |
 | 14 | Polish and research write-ups | Not started |
 
+## Cheaper AI and a sharper look (2026-12-03)
+
+### Added
+- **Delete** on every line of the list of company reports, and as a proper button on each report.
+- **Charts on the home page:** the latest backtest and the latest company.
+
+### Changed
+- **AI cost:** news is now read by Claude Haiku 5.5, the cheapest model. Two real readings cost $0.0014 each. A reading is
+  used again for a day, so refreshing a report repeatedly doesn't cost more.
+- **Better labels:** the AI now ignores headlines that only mention the company, and analysts' ratings, which the rating
+  already counts elsewhere.
+- **Text is larger and grows with the screen,** and short pages fill it.
+- **Look:** hard edges, see-through tiles, and gradients in charts and bars. Scores are green from 60 and red up to 40.
+- The neon yellow is now a yellow-gold, which is easier on the eyes. Warnings are more orange, so that the two differ.
+- **Price target weights:** the company's own history now counts 60% (was 35%), the cash flow model 25% (was 30%) and similar
+  companies 15% (was 35%). If one can't be used, the others share its weight. Existing reports need a **Refresh**.
+- The rating score is shown with one decimal, since 40.3 and 40 can be different ratings.
+
+### Fixed
+- The yellow price line ran through the whole Estimates of value section. The price is now one marker in its own row, and
+  each estimate shows its distance from the price in percent.
+- The Delete button in the list of backtests could be out of view.
+
+### Verified
+- The AI reading now works with a real key, on Apple and Crocs.
+- The new target weights on 14 stored reports: 10 targets moved closer to Wall Street's and 4 further away (Etsy, Netflix,
+  Nvidia and Uber). Targets for companies that used to be valued much higher can now be very high.
+- **Not verified:** whether the new weights predict prices better. They are a judgement.
+
 ## Redesign: two main features (2026-12-03)
 
 The app is now about two things: the **algorithm backtester** and the **equity research report**. The home page
@@ -56,7 +85,6 @@ shows both side by side.
 - Convertible debt was missing for some companies, such as Hims & Hers.
 
 ### Not verified
-- **The AI reading has only been tested with made-up answers,** because there was no API key to try it with.
 - **The rating's weights and the target haven't been tested on the past.** They are a judgement.
 
 ### Worth knowing
