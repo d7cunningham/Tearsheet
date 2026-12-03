@@ -24,8 +24,12 @@ from tearsheet.research.comps import Company, compare
 from tearsheet.research.filings import build_filings
 from tearsheet.research.financials import Year, load_financials, ratio
 from tearsheet.research.industry import FINANCE, sector_of
+from tearsheet.research.opinion import STREET, build_sentiment, build_street
+from tearsheet.research.quality import check_quality
+from tearsheet.research.rating import rate
+from tearsheet.research.target import Inputs, own_multiples, set_target
 
-SCHEMA = 1
+SCHEMA = 3
 MARKET = "SPY"
 
 _CHART_YEARS = 5
@@ -49,9 +53,16 @@ _PLACES = {
 
 
 def build_company_report(
-    cache: Cache, ticker: str, peers: Sequence[str], as_of: date | None = None
+    cache: Cache,
+    ticker: str,
+    peers: Sequence[str],
+    as_of: date | None = None,
+    no_reading: str | None = None,
 ) -> dict[str, Any]:
-    """Build the report for one company, compared with the given peers."""
+    """Build the report for one company, compared with the given peers.
+
+    `no_reading` says why the news wasn't read, if it wasn't.
+    """
     today = as_of or datetime.now(UTC).date()
     market = load_market(cache, [ticker, MARKET], end=today)
     profile = load_profile(cache, ticker)
@@ -75,26 +86,69 @@ def build_company_report(
         warnings.append(
             f"The latest figures are from {financials.latest.end}, which is unusually old."
         )
+    if not finance and not financials.debt_known:
+        warnings.append(
+            "Part of its debt is missing from the SEC's data. It pays more interest than the debt "
+            "found here could cost. Its enterprise value is too low, and its value in the cash "
+            "flow model is too high."
+        )
 
-    valuation = _valuation(cache, company, market, today, finance, warnings)
+    risk_free, beta = _market_risk(cache, market, today, warnings)
+    valuation = _valuation(company, risk_free, beta, finance)
+    known = [f for f in profile.filings if f.filed <= today]
+    checks = check_quality(financials.years, known, today, finance)
+    snapshot = _snapshot(company, profile, sector, market)
+    comps = compare(company, others, finance)
+    sentiment = build_sentiment(cache, ticker, today, no_reading)
+    required = risk_free + beta * dcf.EQUITY_PREMIUM
+    target = set_target(
+        Inputs(
+            price=price,
+            dividend_yield=snapshot["dividend_yield"],
+            cost_of_equity=required,
+            street=cache.read_opinion(STREET, ticker),
+            peers=[(other.price, cache.read_opinion(STREET, other.ticker)) for other in others],
+            comps=comps,
+            cash_flow_value=None if valuation["reason"] else valuation["result"]["per_share"],
+            past_growth=financials.growth(),
+        ),
+        own_multiples(cache, ticker, today),
+        finance,
+    )
+    rating = rate(
+        cache,
+        ticker,
+        {one.ticker: one.price for one in (company, *others)},
+        financials,
+        checks,
+        target,
+        required,
+        snapshot["dividend_yield"],
+        sentiment.get("score"),
+        finance,
+        today,
+    )
     report = {
         "schema": SCHEMA,
         "ticker": ticker,
         "name": profile.name,
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
         "as_of": today,
-        "snapshot": _snapshot(company, profile, sector, market),
+        "snapshot": snapshot,
         "prices": _prices(market),
         "valuation": valuation,
-        "comps": compare(company, others, finance),
+        "comps": comps,
         "business": {
             "latest": _figures(financials.latest),
             "years": [_figures(year) for year in financials.years],
             "breakdowns": load_breakdowns(cache, profile, today),
         },
         "filings": build_filings(
-            cache, profile, ticker, financials, load_splits(cache, ticker), today, finance
+            cache, profile, ticker, financials, load_splits(cache, ticker), today, checks
         ),
+        "rating": rating,
+        "street": build_street(cache, ticker, price, today),
+        "sentiment": sentiment,
         "warnings": warnings,
     }
     clean: dict[str, Any] = to_json(report)
@@ -167,14 +221,22 @@ def _prices(market: Market) -> dict[str, Any]:
 # Valuation
 
 
-def _valuation(
-    cache: Cache,
-    company: Company,
-    market: Market,
-    today: date,
-    finance: bool,
-    warnings: list[str],
-) -> dict[str, Any]:
+def _market_risk(
+    cache: Cache, market: Market, today: date, warnings: list[str]
+) -> tuple[float, float]:
+    """Return the risk-free rate and the company's beta."""
+    risk_free = treasury_yield(cache, today)
+    if risk_free is None:
+        risk_free = dcf.DEFAULT_YIELD
+        warnings.append("No Treasury yield was available, so the risk-free rate is taken as 4%.")
+    beta = measure_beta(market)
+    if beta is None:
+        beta = 1.0
+        warnings.append("There is less than a year of prices, so its beta is taken as 1.")
+    return risk_free, beta
+
+
+def _valuation(company: Company, risk_free: float, beta: float, finance: bool) -> dict[str, Any]:
     financials = company.financials
     if finance:
         return {
@@ -185,14 +247,6 @@ def _valuation(
     start = dcf.starting_point(financials)
     if start is None:
         return {"reason": "The filings don't give both revenue and operating income."}
-    risk_free = treasury_yield(cache, today)
-    if risk_free is None:
-        risk_free = dcf.DEFAULT_YIELD
-        warnings.append("No Treasury yield was available, so the risk-free rate is taken as 4%.")
-    beta = measure_beta(market)
-    if beta is None:
-        beta = 1.0
-        warnings.append("There is less than a year of prices, so its beta is taken as 1.")
     tax = dcf.usual_tax_rate(financials)
     cap = company.price * financials.shares
     capital = dcf.cost_of_capital(financials, cap, beta, risk_free, tax)

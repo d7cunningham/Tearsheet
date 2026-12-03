@@ -2,7 +2,7 @@ import { Fragment, type ReactNode, useState } from "react";
 
 import type { Company, FundHolding, TextChange, TextComparison } from "../api";
 import { day, dollars, money, percent, shares, signedPercent } from "../format";
-import { Fact } from "../report/ReportPage";
+import { Fact } from "../parts";
 import type { TabProps } from "./CompanyPage";
 
 const STATUS = { flag: "⚠ Flagged", ok: "✓ Fine", unknown: "– Unknown" };

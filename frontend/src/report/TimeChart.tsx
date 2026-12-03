@@ -31,14 +31,21 @@ interface Props {
   logo?: boolean;
 }
 
-const COLORS = { strong: "#1fd286", quiet: "#98a19c", grid: "#1a1e1c", axis: "#98a19c" };
-const WASH = "rgba(31, 210, 134, 0.14)";
+const COLORS = { gain: "#00c805", loss: "#ff5000", quiet: "#8f9399", grid: "#17191c", axis: "#8f9399" };
+const WASH = { gain: "rgba(0, 200, 5, 0.14)", loss: "rgba(255, 80, 0, 0.14)" };
+
+/** The main line is red if it ended lower than it began, or if it is filled and goes below zero. */
+function toneOf(line: Line | undefined, fill: boolean): "gain" | "loss" {
+  const [first = 0, last = 0] = [line?.values[0], line?.values.at(-1)];
+  return (fill ? Math.min(...(line?.values ?? [0])) < 0 : last < first) ? "loss" : "gain";
+}
 
 /** A zoomable time series chart. The legend above it follows the pointer. */
 export function TimeChart({ dates, lines, format, height, label, log = false, fill = false, logo = false }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
+  const tone = toneOf(lines.find((line) => line.emphasis), fill);
 
   useEffect(() => {
     if (!container.current) return;
@@ -57,7 +64,7 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
       timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true, minBarSpacing: 0.01 },
       crosshair: {
         horzLine: { visible: false, labelVisible: false },
-        vertLine: { color: "#5a635e", style: LineStyle.Solid, labelVisible: false },
+        vertLine: { color: "#5d6167", style: LineStyle.Solid, labelVisible: false },
       },
       // Plain scrolling moves the page. Drag to pan and pinch to zoom.
       handleScroll: { mouseWheel: false },
@@ -79,16 +86,16 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
           ? created.addSeries(BaselineSeries, {
               ...shared,
               baseValue: { type: "price", price: 0 },
-              topLineColor: COLORS.strong,
-              bottomLineColor: COLORS.strong,
-              topFillColor1: WASH,
-              topFillColor2: WASH,
-              bottomFillColor1: WASH,
-              bottomFillColor2: WASH,
+              topLineColor: COLORS[tone],
+              bottomLineColor: COLORS[tone],
+              topFillColor1: WASH[tone],
+              topFillColor2: WASH[tone],
+              bottomFillColor1: WASH[tone],
+              bottomFillColor2: WASH[tone],
             })
           : created.addSeries(LineSeries, {
               ...shared,
-              color: line.emphasis ? COLORS.strong : COLORS.quiet,
+              color: line.emphasis ? COLORS[tone] : COLORS.quiet,
               lineStyle: line.dashed ? LineStyle.Dashed : LineStyle.Solid,
             });
       series.setData(dates.map((time, i) => ({ time, value: line.values[i] ?? 0 })));
@@ -101,7 +108,7 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
       chart.current = null;
       created.remove();
     };
-  }, [dates, lines, format, fill, logo]);
+  }, [dates, lines, format, fill, logo, tone]);
 
   useEffect(() => {
     chart.current?.priceScale("right").applyOptions({
@@ -119,7 +126,7 @@ export function TimeChart({ dates, lines, format, height, label, log = false, fi
         <span className="legend-date">{day(dates[shown] ?? "")}</span>
         {lines.map((line) => (
           <span key={line.name} className="legend-item">
-            <span className={`key ${line.emphasis ? "strong" : ""} ${line.dashed ? "dashed" : ""}`} aria-hidden="true" />
+            <span className={`key ${line.emphasis ? tone : ""} ${line.dashed ? "dashed" : ""}`} aria-hidden="true" />
             {line.name}
             <strong>{format(line.values[shown] ?? 0)}</strong>
           </span>

@@ -1,11 +1,11 @@
-"""Validate a strategy: walk-forward, bootstrap and deflated Sharpe ratio.
+"""Check whether a backtest is likely to be real: walk-forward, bootstrap and deflated Sharpe ratio.
 
-Everything here uses only data from before the holdout.
+These checks only use data from before the holdout. They become a part of the backtest's report, and
+so does the out-of-sample test once it has been run.
 """
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -26,11 +26,14 @@ from tearsheet.analytics.validation import (
 )
 from tearsheet.backtests import Prepared, Request, Workspace, load_benchmark, prepare
 from tearsheet.data.errors import DataError
+from tearsheet.engine.errors import CancelledError, EngineError
 from tearsheet.engine.runner import Limits, run_strategy, run_variants
 from tearsheet.research_log import result_version, version_key
 
-SCHEMA = 1
 MIN_DAYS = 252
+
+# The backtest's own report already has these.
+_REPEATED = ("name", "source", "settings", "version", "start", "end", "warnings")
 
 
 @dataclass(frozen=True)
@@ -79,12 +82,9 @@ def run_validation(
     chosen = pd.Series(curves[:, 0], index=dates)
     theirs = _aligned(benchmark, dates)
     report = {
-        "schema": SCHEMA,
         "name": ready.info.name,
-        "created": datetime.now(UTC).isoformat(timespec="seconds"),
         "start": dates[0].date(),
         "end": dates[-1].date(),
-        "holdout_start": space.holdout_start,
         "source": request.source,
         "settings": asdict(request.config),
         "version": result_version(request.source, asdict(request.config)),
@@ -111,18 +111,30 @@ def run_validation(
     return clean
 
 
-def summary(report: dict[str, Any]) -> dict[str, Any]:
-    """Return the few values shown in the list of validations."""
-    walk, deflated = report["walk_forward"], report["deflated"]
-    return {key: report[key] for key in ("name", "created", "start", "end")} | {
-        "annual_return": report["metrics"]["annual_return"],
-        "sharpe": report["metrics"]["sharpe"],
-        "max_drawdown": report["metrics"]["max_drawdown"]["depth"],
-        "walk_forward_sharpe": walk["metrics"]["sharpe"] if walk else None,
-        "deflated_probability": deflated["probability"] if deflated else None,
-        "versions": len(report["variants"]),
-        "version": report.get("version"),
-    }
+def add_checks(
+    space: Workspace,
+    request: Request,
+    report: dict[str, Any],
+    walk: WalkForward | None = None,
+    limits: Limits | None = None,
+) -> None:
+    """Add the checks to a backtest's report. If they fail, the backtest itself still counts."""
+    try:
+        checks = run_validation(space, request, walk, limits)
+    except CancelledError:
+        raise
+    except (DataError, EngineError) as error:
+        report["robustness"] = {"reason": str(error)}
+        return
+    kept = {key: value for key, value in checks.items() if key not in _REPEATED}
+    report["robustness"] = {"reason": None} | kept
+
+
+def add_out_of_sample(space: Workspace, report: dict[str, Any], found: dict[str, Any]) -> None:
+    """Add a backtest of the holdout to the report of the same strategy."""
+    uses = [use for use in space.log.holdout_uses() if use["strategy"] == report["name"]]
+    keys = ("created", "start", "end", "metrics", "benchmark", "series", "warnings")
+    report["out_of_sample"] = {key: found[key] for key in keys} | {"looks": len(uses)}
 
 
 def _walk_forward(

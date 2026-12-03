@@ -16,11 +16,104 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 7 | Forward testing and paper portfolios | Done, 2026-12-03 |
 | 8 | Company report v1: valuation and business breakdown | Done, 2026-12-03 |
 | 9 | Filing analysis | Done, 2026-12-03 |
-| 10 | Sentiment | Not started |
-| 11 | Investibility score, and a backtest of it | Not started |
+| 10 | Sentiment | Done, 2026-12-03 |
+| 11 | Investibility score, and a backtest of it | Done, 2026-12-03 |
+| – | Redesign around the two main features | Done, 2026-12-03 |
 | 12 | Sector reports and export | Not started |
-| 13 | AI context section (optional) | Not started |
+| 13 | AI context section (optional) | Partly done: news sentiment |
 | 14 | Polish and research write-ups | Not started |
+
+## Redesign: two main features (2026-12-03)
+
+The app is now about two things: the **algorithm backtester** and the **equity research report**. The home page
+shows both side by side.
+
+### Research report
+- **Rating:** Outperform, Peer Perform or Underperform, from seven components with visible weights.
+- **12-month price target,** from the company's usual multiple, similar companies and a cash flow model.
+- **Street and sentiment tab:** analysts' ratings, price targets, estimates, earnings surprises and the latest changes by
+  firm. Also short interest and Reddit mentions, which don't count in the rating.
+- **News sentiment read by AI,** with 10% of the weight. Claude labels recent headlines, and a fixed rule scores them.
+  It needs an Anthropic API key in `.env`. Without one, the other components share its weight.
+- **Any US-listed company that files a 10-K,** one ticker at a time. The S&P 500 download is no longer needed.
+- Similar companies are chosen better, using Yahoo's finer list of industries first.
+
+### Backtester
+- **Every backtest includes the robustness checks.** There is no separate validation any more.
+- **The holdout is now the Out-of-sample tab** of a backtest, and its result is saved in the same report.
+- **Strategies, results and forward tests are on one page.**
+
+### Look
+- Black background, flat tiles, green and red for gains and losses, and a ticker search on every page, in the style of
+  Robinhood Legend.
+
+### Removed
+- Paper portfolios.
+- The S&P 500 score page and the Sentiment and Score tabs. The test that showed the old score didn't predict returns still
+  runs from the command line.
+
+### Fixed
+- Convertible debt was missing for some companies, such as Hims & Hers.
+
+### Not verified
+- **The AI reading has only been tested with made-up answers,** because there was no API key to try it with.
+- **The rating's weights and the target haven't been tested on the past.** They are a judgement.
+
+### Worth knowing
+- Press **Refresh** on older company reports to give them a rating.
+- Older validations are no longer listed. Their files are still in `storage/`, and running the strategy again takes
+  seconds.
+- A company near a cut-off can change its rating because of one component, so look at the score too.
+
+## Phase 11: Investibility score (2026-12-03)
+
+### Added
+- **Investibility score page:** every S&P 500 company ranked against its sector, with search, a sector filter and
+  a choice of order. The first download takes an hour or two, and later updates about a minute.
+- **Method tab:** all 21 measures and every weight.
+- **Backtest tab:** the score tested on the index as it was every month from 2012 to 2024.
+- **Score tab in company reports:** each measure next to the sector's median, and strengths and weaknesses in words.
+  It also works for companies outside the index.
+- **Holdout test** of the score on the time since 2025. It needs a confirmation and is recorded. It hasn't been run.
+- A company without a report now offers to create one, so the ranking can link to every company.
+
+### The result
+- **The score did not predict returns.** The top fifth earned 12.8% a year and the bottom fifth 15.2%. The difference
+  can't be told apart from chance.
+- A separate calculation from raw prices gave nearly the same difference. The weights haven't been changed.
+
+### Fixed while testing on real data
+These also affected company reports from Phase 8. **Refresh older reports to correct them.**
+- Debt was far too low for Oracle, Illumina, Verisign, Air Products and some others, which report it under other names.
+- Ford, AES and Deere only publish part of their debt in a readable form. Their reports now say so, and they get
+  no EV/EBITDA.
+- Free cash flow was too high for companies whose capital spending wasn't found, such as NextEra and EOG. More names
+  are now read, and otherwise it shows a dash.
+
+### Worth knowing
+- Companies that were taken over or failed mostly have no free prices. 66% of members could be scored in 2012 and
+  95% in 2024.
+- Old reports have no score until they are refreshed.
+- The Data page now lists about 700 tickers, because the score needs them.
+
+## Phase 10: Sentiment (2026-12-03)
+
+The **Sentiment** tab of a company report.
+
+### Added
+- **Filing tone:** the share of negative, positive, uncertain and litigious words in four annual and two quarterly
+  reports, with the change. It uses the Loughran-McDonald word lists, made for financial text.
+- **Consumer sentiment**, for companies that sell to consumers. It is marked as experimental and hidden until you ask
+  for it. It shows how often the company's Wikipedia article is read, and the University of Michigan survey.
+- The Score tab can include the Wikipedia figure, to see what it would change.
+
+### Left out
+- **Reddit:** it refuses automated requests without an approved account.
+- **Google Trends:** it has no official public way to get the data.
+
+### Worth knowing
+- Counting words misses context. "We had no losses" counts as negative.
+- The word lists may not be passed on, so the app downloads them and they aren't in this repository.
 
 ## Bug check after Phase 9 (2026-12-03)
 

@@ -21,9 +21,10 @@ _UPDATE_GAP = pd.Timedelta(days=14)
 ITEMS = (*CONCEPTS, SHARES, MARKET_CAP)
 
 
-def load_fundamentals(cache: Cache, ticker: str) -> Fundamentals:
-    """Return cached financials for one company."""
-    cik = cache.read_companies().get(ticker)
+def load_fundamentals(cache: Cache, ticker: str, cik: int | None = None) -> Fundamentals:
+    """Return cached financials for one company, by its SEC number if that is known."""
+    if cik is None:
+        cik = cache.read_companies().get(ticker)
     if cik is None or not cache.has_facts(cik):
         raise NotCachedError(
             f"No cached SEC financials for {ticker}. Run: tearsheet data update {ticker}",
@@ -49,6 +50,8 @@ def load_market(
     end: date | None = None,
     warmup: int = 0,
     fundamentals: Sequence[str] = (),
+    since: date | None = None,
+    align: bool = True,
 ) -> Market:
     """Build a market from cached data.
 
@@ -57,7 +60,10 @@ def load_market(
     requested fundamentals.
 
     If some tickers were updated a few days later than others, all of them end on the last day
-    they share. Otherwise the older ones would look as if they had been delisted.
+    they share. Otherwise the older ones would look as if they had been delisted. Without `align`
+    they are treated that way, which suits a universe where some really were.
+
+    `since` leaves out older prices from the start, which saves time with hundreds of tickers.
     """
     names = [normalise_ticker(ticker) for ticker in tickers]
     if len(set(names)) != len(names):
@@ -66,14 +72,15 @@ def load_market(
     if unknown:
         raise DataError(f"Unknown fundamentals: {unknown}. Available: {', '.join(ITEMS)}")
 
-    prices = cache.read_prices(names)
+    prices = cache.read_prices(names, since)
     if end is not None:
         prices = prices[prices["date"] <= pd.Timestamp(end)]
     if prices.empty:
         raise DataError("There are no cached prices before the end date")
     ends = prices.groupby("ticker")["date"].max()
     recent = ends[ends >= ends.max() - _UPDATE_GAP]
-    prices = prices[prices["date"] <= recent.min()]
+    if align:
+        prices = prices[prices["date"] <= recent.min()]
     dates = pd.DatetimeIndex(prices["date"].unique()).sort_values()
 
     if start is None:

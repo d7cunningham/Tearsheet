@@ -5,12 +5,17 @@ academic finance and, unlike commercial sector schemes, free and published.
 """
 
 from bisect import bisect_right
+from collections.abc import Collection
 
 import numpy as np
 import pandas as pd
 
 FINANCE = "Finance"
 OTHER = "Other"
+
+_ENOUGH = 4
+# Preferred shares, warrants and units are named after the company, but have their own price.
+_NOT_SHARES = r"-(?:P[A-Z]?|WT?|WS|UN?|RT?)$"
 
 _RANGES: dict[str, str] = {
     "Consumer non-durables": "100-999 2000-2399 2700-2749 2770-2799 3100-3199 3940-3989",
@@ -47,22 +52,68 @@ def sector_of(sic: int | None) -> str:
     return sector if sic <= end else OTHER
 
 
+# Beyond the consumer sectors: sports shoes, phone and cable companies, airlines, cruises, hotels
+# and leisure.
+_CONSUMER_CODES = {
+    3021,
+    4512,
+    4812,
+    4813,
+    4841,
+    4481,
+    7011,
+    7812,
+    7819,
+    7822,
+    7841,
+    7948,
+    7990,
+    7997,
+}
+_WHOLESALE = range(5000, 5200)
+
+
+def is_consumer(sic: int | None) -> bool:
+    """Whether a company mostly sells to consumers, so that public attention may matter to it."""
+    if sic is None or sic in _WHOLESALE:
+        return False
+    return sic in _CONSUMER_CODES or sector_of(sic) in (
+        "Consumer non-durables",
+        "Consumer durables",
+        "Shops",
+    )
+
+
 def find_peers(
-    companies: pd.DataFrame, cik: int, sic: int | None, size: float, by: str, count: int = 8
+    companies: pd.DataFrame,
+    cik: int,
+    sic: int | None,
+    size: float,
+    by: str,
+    count: int = 10,
+    industry: Collection[str] = (),
 ) -> list[str]:
     """Return the companies most like one, closest first.
 
-    Those with the same four-digit industry code come first, then those sharing three digits, then
-    the rest of the sector. Within each they are ranked by how close their size is, and much smaller
-    companies are left out. `by` says whether size means revenue or assets.
+    If enough of the companies in `industry`, a finer list by someone else, are of a similar size,
+    only those are used. Otherwise they come first, followed by those with the same four-digit
+    industry code, those sharing three digits, and the rest of the sector. Within each they are
+    ranked by how close their size is, and much smaller companies are left out. `by` says whether
+    size means revenue or assets.
     """
-    if sic is None or not size > 0:
+    if not size > 0:
         return []
+    ordinary = ~companies["ticker"].str.contains(_NOT_SHARES)
     # A company with fifty times its assets in revenue has made a typing error.
     plausible = ~(companies["revenue"] > 50 * companies["assets"])
-    others = companies[(companies["cik"] != cik) & (companies[by] > size / 50) & plausible].copy()
+    others = companies[
+        (companies["cik"] != cik) & (companies[by] > size / 50) & plausible & ordinary
+    ].copy()
     others["distance"] = np.abs(np.log(others[by] / size))
     others = others.sort_values("distance")
+    listed = others.loc[others["ticker"].isin(list(industry)), "ticker"].tolist()
+    if len(listed) >= _ENOUGH or sic is None:
+        return listed[:count]
     sector = sector_of(sic)
     tiers = [others["sic"] == sic, others["sic"] // 10 == sic // 10]
     # "Other" has little in common, so there the first two digits have to do.
@@ -72,4 +123,4 @@ def find_peers(
         else others["sic"].map(sector_of) == sector
     )
     chosen = [ticker for tier in tiers for ticker in others.loc[tier, "ticker"]]
-    return list(dict.fromkeys(chosen))[:count]
+    return list(dict.fromkeys([*listed, *chosen]))[:count]

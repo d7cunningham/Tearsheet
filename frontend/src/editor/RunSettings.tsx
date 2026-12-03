@@ -24,7 +24,7 @@ export function RunSettings({ form, onChange }: Props) {
           To
           <input type="date" {...field("end")} />
         </label>
-        <p className="hint">Leave empty to use everything before the holdout.</p>
+        <p className="hint">Leave empty to use everything before the out-of-sample period.</p>
       </Group>
       <Group title="Account">
         <label>
@@ -60,7 +60,7 @@ export function RunSettings({ form, onChange }: Props) {
           <input type="number" min="0" step="any" {...field("slippage")} />
         </label>
       </Group>
-      <Group title="Walk-forward, when validating">
+      <Group title="Walk-forward">
         <label>
           Train on, years
           <input type="number" min="0" step="any" {...field("trainYears")} />

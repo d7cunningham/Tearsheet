@@ -46,7 +46,9 @@ class Company:
             market_cap=cap,
             enterprise_value=enterprise,
             pe=ratio(cap, latest.net_income),
-            ev_ebitda=ratio(enterprise, latest.ebitda) if enterprise > 0 else None,
+            ev_ebitda=(
+                ratio(enterprise, latest.ebitda) if enterprise > 0 and f.debt_known else None
+            ),
             ps=ratio(cap, latest.revenue),
             pb=ratio(cap, latest.equity),
             fcf_yield=free_cash / cap if free_cash is not None else None,
@@ -64,7 +66,7 @@ def _implied(financials: Financials) -> dict[str, tuple[str, Callable[[float], f
         return lambda multiple: multiple * base / shares if base and base > 0 else None
 
     def enterprise(multiple: float) -> float | None:
-        if not latest.ebitda or latest.ebitda <= 0:
+        if not latest.ebitda or latest.ebitda <= 0 or not financials.debt_known:
             return None
         return (multiple * latest.ebitda - claims) / shares
 

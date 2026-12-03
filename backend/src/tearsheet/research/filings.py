@@ -18,7 +18,7 @@ from tearsheet.data.filing_text import (
 from tearsheet.data.holdings import Holding, Ownership, load_ownership
 from tearsheet.data.insiders import InsiderTrade, parse_form4, raw_name
 from tearsheet.research.financials import Financials
-from tearsheet.research.quality import check_quality
+from tearsheet.research.quality import Check
 from tearsheet.research.textdiff import compare_text
 
 _YEAR = timedelta(days=365)
@@ -66,7 +66,7 @@ def build_filings(
     financials: Financials,
     splits: list[tuple[date, float]],
     today: date,
-    finance: bool,
+    checks: Sequence[Check],
 ) -> dict[str, Any]:
     """Build everything that is read from the filings themselves."""
     known = [f for f in profile.filings if f.filed <= today]
@@ -79,7 +79,7 @@ def build_filings(
         "insiders": _insiders(cache, known, today),
         "ownership": _ownership(load_ownership(cache, ticker, splits, today), financials.shares),
         "events": _events(known, today),
-        "quality": [asdict(c) for c in check_quality(financials.years, known, today, finance)],
+        "quality": [asdict(check) for check in checks],
     }
 
 

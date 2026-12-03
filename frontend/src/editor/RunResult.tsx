@@ -3,7 +3,8 @@ import { Link } from "react-router";
 
 import { fetchReport, type Job, type Report } from "../api";
 import { decimal, dollars, percent, signedPercent } from "../format";
-import { toLines } from "../report/ReportPage";
+import { Stat, toneOf, Warnings } from "../parts";
+import { toLines } from "../report/Performance";
 import { TimeChart } from "../report/TimeChart";
 import { isActive } from "../useJob";
 import { useLoad } from "../useLoad";
@@ -17,7 +18,6 @@ interface Props {
 
 const DOING: Record<string, string> = {
   backtest: "Running the backtest",
-  validation: "Validating. This runs every version in the grid, so it can take a while",
   download: "Downloading",
 };
 
@@ -101,40 +101,33 @@ function Brief({ id, report, logs }: { id: string; report: Report; logs: string 
   const { metrics, benchmark, series } = report;
   const lines = useMemo(() => toLines(report, series.equity, series.benchmark), [report, series]);
   const theirs = benchmark?.metrics;
-  const facts = [
-    ["Total return", signedPercent(metrics.total_return), theirs && signedPercent(theirs.total_return)],
-    ["Return a year", signedPercent(metrics.annual_return), theirs && signedPercent(theirs.annual_return)],
-    ["Sharpe ratio", decimal(metrics.sharpe), theirs && decimal(theirs.sharpe)],
-    ["Worst fall", percent(metrics.max_drawdown.depth), theirs && percent(theirs.max_drawdown.depth)],
-  ];
+  const checks = report.robustness?.reason === null ? report.robustness : undefined;
   return (
     <>
+      <div className="section-head">
+        <h2>Result</h2>
+        <Link className="button" to={`/backtests/${id}`}>
+          Open the full report
+        </Link>
+      </div>
       <dl className="stats">
-        {facts.map(([name, value, other]) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-            {benchmark && (
-              <dd className="quiet">
-                {benchmark.ticker} {other}
-              </dd>
-            )}
-          </div>
-        ))}
+        <Stat name="Total return" value={signedPercent(metrics.total_return)} tone={toneOf(metrics.total_return)}>
+          {theirs && `${benchmark.ticker} ${signedPercent(theirs.total_return)}`}
+        </Stat>
+        <Stat name="Return a year" value={signedPercent(metrics.annual_return)} tone={toneOf(metrics.annual_return)}>
+          {theirs && `${benchmark.ticker} ${signedPercent(theirs.annual_return)}`}
+        </Stat>
+        <Stat name="Sharpe ratio" value={decimal(metrics.sharpe)}>
+          {theirs && `${benchmark.ticker} ${decimal(theirs.sharpe)}`}
+        </Stat>
+        <Stat name="Worst fall" value={percent(metrics.max_drawdown.depth)}>
+          {theirs && `${benchmark.ticker} ${percent(theirs.max_drawdown.depth)}`}
+        </Stat>
+        <Stat name="Walk-forward Sharpe" value={decimal(checks?.walk_forward?.metrics.sharpe)} />
+        <Stat name="Deflated Sharpe ratio" value={percent(checks?.deflated?.probability, 0)} />
       </dl>
       <TimeChart label="Account value over time" dates={series.dates} lines={lines} format={wholeDollars} height={260} logo />
-      {report.warnings.length > 0 && (
-        <div className="warnings" role="group" aria-label="Warnings">
-          <ul>
-            {report.warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <p className="after-run">
-        <Link to={`/backtests/${id}`}>Open the full report</Link>
-      </p>
+      <Warnings items={report.warnings} />
       {logs && (
         <details className="output" open>
           <summary>Printed output</summary>

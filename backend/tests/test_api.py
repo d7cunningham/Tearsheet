@@ -60,7 +60,7 @@ def finish(client: TestClient, response: Any) -> dict[str, Any]:  # noqa: ANN401
 
 
 def run(client: TestClient, **changes: Any) -> dict[str, Any]:  # noqa: ANN401
-    body = {"kind": "backtest", "source": SOURCE, "benchmark": "AAA"} | changes
+    body = {"source": SOURCE, "benchmark": "AAA"} | changes
     return finish(client, client.post("/api/runs", json=body))
 
 
@@ -68,7 +68,7 @@ def run(client: TestClient, **changes: Any) -> dict[str, Any]:  # noqa: ANN401
 
 
 def test_other_sites_cannot_run_code(client: TestClient) -> None:
-    body = {"kind": "backtest", "source": SOURCE}
+    body = {"source": SOURCE}
     without = TestClient(client.app, base_url="http://localhost")
     assert without.post("/api/runs", json=body).status_code == 403
     assert without.put("/api/strategies/a", json={"source": ""}).status_code == 403
@@ -136,34 +136,41 @@ def test_backtest(client: TestClient) -> None:
     assert report["metrics"]["total_return"] == job["result"]["summary"]["total_return"]
 
 
-def test_validation_then_holdout(client: TestClient) -> None:
-    job = run(client, kind="validation", train_months=12)
-    assert job["state"] == "done", job
-    validation = client.get(f"/api/validations/{job['result']['validation_id']}").json()
-    assert validation["walk_forward"]["folds"]
-    assert client.get("/api/results").json()[0]["versions"] == 2
+def test_every_backtest_is_checked_and_can_be_tested_out_of_sample(client: TestClient) -> None:
+    job = run(client, train_months=12)
+    url = f"/api/reports/{job['result']['report_id']}"
+    assert client.get(url).json()["robustness"]["walk_forward"]["folds"]
+    (row,) = client.get("/api/results").json()
+    assert row["walk_forward_sharpe"] is not None
     assert client.get("/api/holdout").json() == {"start": "2025-01-01", "uses": []}
 
-    # The page sends back exactly what was validated. These prices end before the holdout.
-    again = run(
-        client, kind="holdout", source=validation["source"], settings=validation["settings"]
-    )
-    assert again["state"] == "failed"
-    assert "enough price history" in again["error"]
+    # These prices end before the final period.
+    early = finish(client, client.post(f"{url}/out-of-sample"))
+    assert "enough price history" in early["error"]
+    assert "out_of_sample" not in client.get(url).json()
+    assert client.post("/api/reports/nope/out-of-sample").status_code == 404
+
+
+def test_out_of_sample_result_joins_the_report(client: TestClient, tmp_path: Path) -> None:
+    prices = 100 * np.exp(np.random.default_rng(1).normal(0.0005, 0.01, 2000).cumsum())
+    Cache(tmp_path / "storage").write_prices("AAA", price_frame(prices.tolist(), "2018-01-01"))
+    url = f"/api/reports/{run(client)['result']['report_id']}"
+    assert finish(client, client.post(f"{url}/out-of-sample"))["state"] == "done"
+    added = client.get(url).json()["out_of_sample"]
+    assert (added["start"], added["looks"]) == ("2025-01-01", 1)
+    (row,) = client.get("/api/results").json()  # Still one result, not two.
+    assert row["out_of_sample_sharpe"] == added["metrics"]["sharpe"]
+    assert [use["strategy"] for use in client.get("/api/holdout").json()["uses"]] == ["Hold"]
 
 
 def test_deleting_reports_keeps_the_count_of_versions_tried(
     client: TestClient, tmp_path: Path
 ) -> None:
-    kept = run(client)["result"]["report_id"]
-    for kind, key, folder in (
-        ("backtest", "report_id", "reports"),
-        ("validation", "validation_id", "validations"),
-    ):
-        url = f"/api/{folder}/{run(client, kind=kind, train_months=12)['result'][key]}"
-        assert client.delete(url).status_code == 204
-        assert client.get(url).status_code == 404
-        assert client.delete(url).status_code == 404
+    kept, gone = (run(client)["result"]["report_id"] for _ in range(2))
+    url = f"/api/reports/{gone}"
+    assert client.delete(url).status_code == 204
+    assert client.get(url).status_code == 404
+    assert client.delete(url).status_code == 404
     assert [row["id"] for row in client.get("/api/results").json()] == [kept]
     assert [p.name for p in (tmp_path / "storage" / "reports").iterdir()] == [kept]
     assert len(ResearchLog(tmp_path / "storage").trials("Hold")) == 2
@@ -197,13 +204,13 @@ def test_missing_data_is_listed_for_download(client: TestClient) -> None:
     ],
 )
 def test_bad_settings(client: TestClient, bad: dict[str, Any]) -> None:
-    body = {"kind": "backtest", "source": SOURCE} | bad
+    body = {"source": SOURCE} | bad
     assert client.post("/api/runs", json=body).status_code == 400
 
 
 def test_cancelling_stops_the_strategy(client: TestClient) -> None:
     slow = SOURCE.replace('print("hello")', "import time; time.sleep(60)")
-    response = client.post("/api/runs", json={"kind": "backtest", "source": slow})
+    response = client.post("/api/runs", json={"source": slow})
     began = time.monotonic()
     while client.get(f"/api/runs/{response.json()['id']}").json()["state"] == "queued":
         time.sleep(0.02)
@@ -248,7 +255,7 @@ def test_download(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.post("/api/data", json={"tickers": ["../x"]}).status_code == 400
 
 
-# Forward tests and portfolios
+# Forward tests
 
 
 def test_forward_test_lifecycle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -260,7 +267,7 @@ def test_forward_test_lifecycle(client: TestClient, monkeypatch: pytest.MonkeyPa
             f"tearsheet.{module}.update_factors", lambda _: Update("-", "factors", True, "")
         )
     report_id = run(client)["result"]["report_id"]
-    body = {"kind": "backtest", "report_id": report_id}
+    body = {"report_id": report_id}
     job = finish(client, client.post("/api/forward", json=body))
     assert job["state"] == "done", job
     url = f"/api/forward/{job['result']['forward_id']}"
@@ -278,21 +285,3 @@ def test_forward_test_lifecycle(client: TestClient, monkeypatch: pytest.MonkeyPa
     assert (listed["tests"], len(listed["deleted"])) == ([], 1)
     missing = client.post("/api/forward", json=body | {"report_id": "nope"})
     assert missing.status_code == 404
-
-
-def test_portfolio_lifecycle(client: TestClient) -> None:
-    assert client.post("/api/portfolios", json={"name": "x"}).status_code == 424  # No SPY yet.
-    assert client.post("/api/portfolios", json={"name": " ", "benchmark": "AAA"}).status_code == 400
-    created = client.post("/api/portfolios", json={"name": "Mine", "benchmark": "AAA"})
-    url = f"/api/portfolios/{created.json()['id']}"
-    trades = f"{url}/trades"
-    assert client.post(trades, json={"ticker": "BBB", "shares": 1}).status_code == 424
-    assert client.post(trades, json={"ticker": "AAA", "shares": -1}).status_code == 400
-    view = client.post(trades, json={"ticker": "AAA", "shares": 5, "day": "2022-01-03"}).json()
-    assert view["holdings"][0]["shares"] == 5
-    assert view["report"]["benchmark"]["ticker"] == "AAA"
-    assert client.get("/api/portfolios").json()[0]["positions"] == 1
-    emptied = client.delete(f"{trades}/{view['trades'][0]['id']}").json()
-    assert emptied["holdings"] == []
-    assert client.delete(url).status_code == 204
-    assert client.get(url).status_code == 404

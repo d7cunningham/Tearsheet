@@ -1,6 +1,7 @@
-# 7. Forward tests and paper portfolios
+# 7. Forward tests
 
-Status: accepted, 2026-12-03
+Status: accepted, 2026-12-03. Paper portfolios, a list of trades entered by hand, were removed the same day to
+keep the app to its two main features.
 
 ## Decisions
 
@@ -28,13 +29,9 @@ as a backtest over the same days. That is tested for three kinds of strategy and
 **The schedule is a thread in the API process.** It looks for new prices every few minutes and
 does nothing while up to date. A separate scheduler would be another thing to run and configure.
 
-**Paper portfolios are a list of trades.** Their history is calculated with the same engine, so
-splits, dividends and costs are handled alike. A trade can be entered for a past day, but is then
-marked as backdated. Nothing is hash-chained here, because trades can be taken back.
-
 ## Known limitations
 
 - Decisions are only made while the app is running.
 - Holidays aren't in a calendar. A trade after a close waits until a day with prices appears.
-- Expected ranges come from the backtest or validation the test started from, so they are as
+- Expected ranges come from the backtest the test started from, so they are as
   optimistic as it was.

@@ -30,7 +30,7 @@ export function Factors({ attribution }: { attribution: Attribution }) {
           ? "That is unlikely to be chance alone, if this was the only strategy tried."
           : "That is too uncertain to tell apart from zero."}
       </p>
-      <table className="factors">
+      <table>
         <thead>
           <tr>
             <th scope="col">Factor</th>

@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -17,7 +18,9 @@ class Settings(BaseSettings):
     a strategy process can be started with a clean environment and see no secrets.
     """
 
-    model_config = SettingsConfigDict(env_prefix="TEARSHEET_", env_ignore_empty=True)
+    model_config = SettingsConfigDict(
+        env_prefix="TEARSHEET_", env_ignore_empty=True, populate_by_name=True
+    )
 
     storage_dir: Path = REPO_ROOT / "storage"
     strategies_dir: Path = REPO_ROOT / "strategies"
@@ -25,10 +28,14 @@ class Settings(BaseSettings):
     """Data from this day on is locked away for a final test. Moving it later after looking at
     results defeats the point."""
     scheduler: bool = True
-    """Whether the server updates forward tests and portfolios by itself after each close."""
+    """Whether the server updates forward tests by itself after each close."""
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     sec_user_agent: str | None = None
     """Name and contact email sent to the SEC, which requires one from automated tools."""
+    anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+    """Lets Claude read the news for company reports. Without it they leave that part out."""
+    ai_model: str = "claude-opus-5-5"
+    """The Claude model that reads the news."""
 
 
 @lru_cache

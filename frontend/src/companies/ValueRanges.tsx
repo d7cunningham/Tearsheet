@@ -57,8 +57,22 @@ export function ValueRanges({ company }: { company: Company }) {
   );
 }
 
-function ranges({ valuation, comps }: Company): Range[] {
+function ranges({ valuation, comps, rating, street }: Company): Range[] {
   const rows: Range[] = [];
+  if (street?.target != null && street.target_low !== null && street.target_high !== null) {
+    rows.push({
+      name: "Wall Street targets",
+      detail: `${street.analysts} ${street.analysts === 1 ? "analyst" : "analysts"}, in 12 months`,
+      low: street.target_low,
+      middle: street.target,
+      high: street.target_high,
+    });
+  }
+  const own = rating?.reason === null ? rating.methods.find((method) => method.name === "Its own history") : undefined;
+  if (own) {
+    const { name, value } = own;
+    rows.push({ name, detail: "At its usual multiple, in 12 months", low: value, middle: value, high: value });
+  }
   if (valuation.reason === null) {
     const of = (name: string) => valuation.scenarios.find((s) => s.name === name)?.per_share ?? 0;
     rows.push({

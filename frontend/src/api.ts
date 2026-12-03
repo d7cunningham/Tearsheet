@@ -4,10 +4,9 @@ export interface Health {
   storage_writable: boolean;
 }
 
-/** A line in the list of results. Both Sharpe checks only exist for validations. */
+/** A line in the list of saved backtests. */
 export interface Result {
   id: string;
-  kind: "backtest" | "validation" | "holdout";
   name: string;
   /** The same for results that came from the same logic and settings. */
   version: string;
@@ -17,10 +16,12 @@ export interface Result {
   annual_return: number;
   sharpe: number | null;
   max_drawdown: number;
-  /** Whether an ordinary backtest from before the holdout existed ran into it. */
+  /** Whether a backtest from before the out-of-sample period existed ran into it. */
   saw_holdout: boolean;
+  /** These are missing if the checks haven't run. */
   walk_forward_sharpe?: number | null;
   deflated_probability?: number | null;
+  out_of_sample_sharpe?: number | null;
 }
 
 export interface Metrics {
@@ -110,6 +111,10 @@ export interface Report {
     correlation: number | null;
   } | null;
   attribution: Attribution | null;
+  /** Missing in portfolios, and in backtests from before every one was checked. */
+  robustness?: Robustness | { reason: string };
+  /** Missing until the test has been run. */
+  out_of_sample?: OutOfSample;
 }
 
 export interface StrategyEntry {
@@ -128,7 +133,6 @@ export interface StrategyFile {
 export type Parameters = Record<string, number | string | boolean>;
 
 export interface RunRequest {
-  kind: "backtest" | "validation" | "holdout";
   source: string;
   settings?: unknown;
   start?: string | null;
@@ -145,7 +149,6 @@ export interface Job {
   progress: string;
   result: {
     report_id?: string;
-    validation_id?: string;
     forward_id?: string;
     ticker?: string;
     logs?: string;
@@ -185,15 +188,10 @@ export interface Fold {
   test_return: number;
 }
 
-export interface Validation {
-  name: string;
-  start: string;
-  end: string;
-  holdout_start: string;
-  source: string;
-  settings: Report["settings"];
+/** Checks on whether a backtest is likely to be real. */
+export interface Robustness {
+  reason: null;
   walk: { train_months: number; test_months: number };
-  warnings: string[];
   benchmark: { ticker: string; metrics: Metrics } | null;
   metrics: Metrics;
   variants: { parameters: Parameters; metrics: Metrics }[];
@@ -216,6 +214,19 @@ export interface Validation {
     series: { dates: string[]; actual: number[]; low: number[]; middle: number[]; high: number[] };
   };
   deflated: { sharpe: number; threshold: number; probability: number; trials: number } | null;
+}
+
+/** The same strategy on the final period, which no backtest sees. */
+export interface OutOfSample {
+  created: string;
+  start: string;
+  end: string;
+  metrics: Metrics;
+  benchmark: Report["benchmark"];
+  series: Report["series"];
+  warnings: string[];
+  /** How often this strategy had been tested there by then, whatever its version. */
+  looks: number;
 }
 
 /** Fields other than the first three are missing if the record was altered. */
@@ -268,42 +279,6 @@ export interface ForwardTest extends Required<ForwardSummary> {
   }[];
 }
 
-export interface PortfolioSummary {
-  id: string;
-  name: string;
-  created: string;
-  as_of: string;
-  equity: number;
-  total_return: number;
-  positions: number;
-}
-
-export interface PaperPortfolio extends PortfolioSummary {
-  initial_cash: number;
-  benchmark: string;
-  cash: number;
-  holdings: {
-    ticker: string;
-    shares: number;
-    price: number;
-    value: number;
-    weight: number;
-    profit: number | null;
-  }[];
-  trades: {
-    id: string;
-    ticker: string;
-    shares: number;
-    entered: string;
-    backdated: boolean;
-    filled: string | null;
-    /** The part that was filled. Less than 1 if the price rose overnight and the cash ran out. */
-    part: number;
-    price: number | null;
-  }[];
-  report: Report | null;
-}
-
 export interface CompanySummary {
   ticker: string;
   name: string;
@@ -317,6 +292,125 @@ export interface CompanySummary {
   /** Value per share in the base case of the cash flow model, if the company has one. */
   value: number | null;
   flags: number;
+  /** These are null in reports from before the rating, and if there can't be one. */
+  score: number | null;
+  rating: RatingName | null;
+  target: number | null;
+  upside: number | null;
+}
+
+export type RatingName = "Outperform" | "Peer Perform" | "Underperform";
+
+/** Percentiles and scores run from 0 to 100. Higher is always the better side. */
+export interface Rating {
+  reason: null;
+  rating: RatingName;
+  score: number;
+  /** Why the score alone would give another rating than the target allows. */
+  held_back: string | null;
+  /** In twelve months. */
+  target: number;
+  fair_value: number;
+  low: number;
+  high: number;
+  /** Whether the estimates are too far apart for the target to say much. */
+  wide: boolean;
+  upside: number;
+  /** With dividends. */
+  expected_return: number;
+  cost_of_equity: number;
+  methods: { name: string; detail: string; weight: number; value: number }[];
+  peers: number;
+  components: {
+    name: string;
+    label: string;
+    description: string;
+    /** Zero if the component has no score, as its usual weight then goes to the others. */
+    weight: number;
+    usual_weight: number;
+    score: number | null;
+  }[];
+  measures: {
+    name: string;
+    component: string;
+    label: string;
+    better: "high" | "low";
+    format: "percent" | "points" | "times" | "number";
+    description: string;
+    value: number | null;
+    median: number | null;
+    percentile: number | null;
+  }[];
+  strengths: string[];
+  weaknesses: string[];
+}
+
+/** What analysts and other investors think. */
+export interface Street {
+  fetched: string;
+  analysts: number;
+  /** From 1, strong buy, to 5, strong sell. */
+  rating: number | null;
+  target: number | null;
+  target_low: number | null;
+  target_high: number | null;
+  upside: number | null;
+  /** Targets by named firms in the last 90 days. */
+  recent_targets: number;
+  recent_target: number | null;
+  eps_revised_from: number | null;
+  eps_revised_to: number | null;
+  counts: { months_ago: number; buy: number; hold: number; sell: number }[];
+  actions: {
+    day: string;
+    firm: string;
+    action: "Upgrade" | "Downgrade" | "New coverage" | "Unchanged";
+    rating: string | null;
+    rating_before: string | null;
+    target: number | null;
+    target_before: number | null;
+  }[];
+  estimates: {
+    period: string;
+    eps: number | null;
+    eps_low: number | null;
+    eps_high: number | null;
+    eps_growth: number | null;
+    revenue: number | null;
+    revenue_growth: number | null;
+    analysts: number | null;
+  }[];
+  surprises: { quarter: string; actual: number; estimate: number | null; surprise: number | null }[];
+  next_earnings: string | null;
+  short_share: number | null;
+  short_days: number | null;
+  short_change: number | null;
+  reddit: { mentions: number; before: number; rank: number | null } | null;
+}
+
+export type Stance = "very negative" | "negative" | "neutral" | "positive" | "very positive";
+
+/** `items` are the numbers of the headlines that a point rests on. */
+export interface NewsPoint {
+  text: string;
+  items: number[];
+}
+
+/** What the AI made of recent headlines. */
+export interface Sentiment {
+  reason: null;
+  score: number;
+  positive: number;
+  neutral: number;
+  negative: number;
+  summary: string;
+  positives: NewsPoint[];
+  concerns: NewsPoint[];
+  items: { number: number; title: string; source: string; day: string; link: string; stance: Stance }[];
+  /** How many headlines it was given. */
+  read: number;
+  model: string;
+  created: string;
 }
 
 export interface Multiples {
@@ -535,6 +629,10 @@ export interface Company {
     events: { filed: string; events: string[]; link: string }[];
     quality: { name: string; status: "flag" | "ok" | "unknown"; detail: string }[];
   };
+  /** These are null in reports made before they existed. `street` is also null without any data. */
+  rating: Rating | { reason: string } | null;
+  street: Street | null;
+  sentiment: Sentiment | { reason: string } | null;
 }
 
 export class ApiError extends Error {
@@ -581,9 +679,6 @@ const id = encodeURIComponent;
 
 export const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
 
-/** The backend refuses with this status when a ticker hasn't been downloaded yet. */
-export const isNotDownloaded = (error: unknown) => error instanceof ApiError && error.status === 424;
-
 export const explainError = (error: unknown) =>
   error instanceof TypeError ? "Can't reach the backend. Check that it is running." : (error as Error).message;
 
@@ -597,13 +692,10 @@ export const fetchReport = (report: string, signal?: AbortSignal) =>
 
 export const tradesUrl = (report: string) => `/api/reports/${id(report)}/trades.csv`;
 
-export const fetchValidation = (report: string, signal?: AbortSignal) =>
-  get<Validation>(`/api/validations/${id(report)}`, signal);
-
 export const deleteReport = (report: string) => send<void>("DELETE", `/api/reports/${id(report)}`);
 
-export const deleteValidation = (report: string) =>
-  send<void>("DELETE", `/api/validations/${id(report)}`);
+/** Every run on the final period is recorded for good. */
+export const startOutOfSample = (report: string) => send<Job>("POST", `/api/reports/${id(report)}/out-of-sample`);
 
 export const fetchHoldout = (signal?: AbortSignal) => get<Holdout>("/api/holdout", signal);
 
@@ -637,33 +729,14 @@ export const fetchForwardTests = (signal?: AbortSignal) => get<ForwardList>("/ap
 export const fetchForwardTest = (test: string, signal?: AbortSignal) =>
   get<ForwardTest | ForwardSummary>(`/api/forward/${id(test)}`, signal);
 
-/** Freezes the code and settings of a saved report. */
-export const startForwardTest = (kind: "backtest" | "validation", report: string) =>
-  send<Job>("POST", "/api/forward", { kind, report_id: report });
+/** Freezes the code and settings of a saved backtest. */
+export const startForwardTest = (report: string) => send<Job>("POST", "/api/forward", { report_id: report });
 
 export const updateForwardTests = () => send<Job>("POST", "/api/forward/update");
 
 export const stopForwardTest = (test: string) => send<ForwardSummary>("POST", `/api/forward/${id(test)}/stop`);
 
 export const deleteForwardTest = (test: string) => send<void>("DELETE", `/api/forward/${id(test)}`);
-
-/** Newest first. */
-export const fetchPortfolios = (signal?: AbortSignal) => get<PortfolioSummary[]>("/api/portfolios", signal);
-
-export const fetchPortfolio = (portfolio: string, signal?: AbortSignal) =>
-  get<PaperPortfolio>(`/api/portfolios/${id(portfolio)}`, signal);
-
-export const createPortfolio = (name: string, cash: number) =>
-  send<{ id: string }>("POST", "/api/portfolios", { name, cash });
-
-export const deletePortfolio = (portfolio: string) => send<void>("DELETE", `/api/portfolios/${id(portfolio)}`);
-
-/** Negative shares sell. Without a day, the trade fills at the next market open. */
-export const addTrade = (portfolio: string, ticker: string, shares: number, day: string | null) =>
-  send<PaperPortfolio>("POST", `/api/portfolios/${id(portfolio)}/trades`, { ticker, shares, day });
-
-export const removeTrade = (portfolio: string, trade: string) =>
-  send<PaperPortfolio>("DELETE", `/api/portfolios/${id(portfolio)}/trades/${id(trade)}`);
 
 export const fetchCompanies = (signal?: AbortSignal) => get<CompanySummary[]>("/api/companies", signal);
 

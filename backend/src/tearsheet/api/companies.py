@@ -10,6 +10,8 @@ from tearsheet.api.deps import CurrentSettings, RunningJobs, Space
 from tearsheet.api.runs import JobStatus, turn
 from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError
+from tearsheet.data.newsreader import NewsReader
+from tearsheet.data.street import YahooStreet
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.data.yahoo import YahooPrices
 from tearsheet.desk import MOST_PEERS, ResearchDesk, Sources
@@ -71,12 +73,20 @@ def build_report(
         client = EdgarClient(settings.sec_user_agent)
     except DataError as error:
         raise HTTPException(400, str(error)) from error
+    key = settings.anthropic_api_key
 
     def work(job: Job) -> dict[str, Any]:
         def progress(message: str) -> None:
             job.progress = message
 
-        sources = Sources(YahooPrices(), client, progress, job.cancel)
+        sources = Sources(
+            prices=YahooPrices(),
+            sec=client,
+            street=YahooStreet(),
+            reader=NewsReader(key.get_secret_value(), settings.ai_model) if key else None,
+            progress=progress,
+            cancel=job.cancel,
+        )
         with turn(job):
             ResearchDesk(space.storage).refresh(ticker, sources, peers, request.holdings)
         return {"ticker": ticker}

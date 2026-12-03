@@ -4,7 +4,7 @@ import argparse
 import sys
 import time
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +21,12 @@ from tearsheet.data.loader import load_fundamentals, load_splits
 from tearsheet.data.prices import NEW_YORK
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.data.update import Update, update_factors, update_fundamentals, update_prices
+from tearsheet.data.wikimedia import WikimediaClient
 from tearsheet.data.yahoo import YahooPrices
 from tearsheet.engine.config import BacktestConfig, Costs
 from tearsheet.engine.errors import EngineError
-from tearsheet.validate import WalkForward, run_validation
-from tearsheet.validate import summary as validation_summary
+from tearsheet.scoreboard import Scoreboard, ScoreSources
+from tearsheet.validate import WalkForward, add_checks, run_validation
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -66,7 +67,9 @@ def _parser() -> argparse.ArgumentParser:
     _add_run_options(backtest)
     backtest.add_argument("--no-save", action="store_true", help="don't save a report")
     backtest.add_argument(
-        "--holdout", action="store_true", help="test on the locked final period. This is logged"
+        "--holdout",
+        action="store_true",
+        help="test on the final period, out of sample. This is logged",
     )
     backtest.set_defaults(handler=_backtest)
 
@@ -76,6 +79,16 @@ def _parser() -> argparse.ArgumentParser:
     validate.add_argument("--train-months", type=int, default=walk.train_months)
     validate.add_argument("--test-months", type=int, default=walk.test_months)
     validate.set_defaults(handler=_validate)
+
+    scores = commands.add_parser("score", help="score the S&P 500 and test the score on the past")
+    steps = scores.add_subparsers(required=True, metavar="ACTION")
+    refresh = steps.add_parser("update", help="download what is needed and score every company")
+    refresh.set_defaults(handler=_score_update)
+    test = steps.add_parser("test", help="test the score on the past")
+    test.add_argument(
+        "--holdout", action="store_true", help="test on the locked final period. This is logged"
+    )
+    test.set_defaults(handler=_score_test)
     return parser
 
 
@@ -181,13 +194,42 @@ def _backtest(args: argparse.Namespace, _: Cache) -> int:
     _print_report(report)
     print(f"Run time     {elapsed:.2f}s, including loading data and building the report")
     if not args.holdout:
-        print(f"\nData from {space.holdout_start} on is locked as a holdout for a final test.")
+        print(f"\nData from {space.holdout_start} on is kept for the out-of-sample test.")
     if result.logs:
         print(f"\nStrategy output:\n{result.logs}")
-    if not args.no_save:
+    # An out-of-sample test belongs to a saved backtest, so on its own it is only shown.
+    if not args.no_save and not args.holdout:
+        add_checks(space, _request(args), report)
         report_id = space.reports.save(report, summary(report), result.trades)
-        _print_link("backtests", report_id)
+        print(f"\nFull report: http://localhost:8080/backtests/{report_id}")
+        print("(Start the app first with: docker compose up)")
     return 0
+
+
+def _score_update(_: argparse.Namespace, __: Cache) -> int:
+    sources = ScoreSources(
+        YahooPrices(), EdgarClient(get_settings().sec_user_agent), WikimediaClient(), _show_step
+    )
+    result = Scoreboard(_space()).update(sources, datetime.now(UTC))
+    print(f"\nScored {result['scored']} companies.")
+    return 0
+
+
+def _score_test(args: argparse.Namespace, _: Cache) -> int:
+    result = Scoreboard(_space()).study(datetime.now(UTC), args.holdout, _show_step)
+    print(f"\nTested from {result['start']} to {result['end']}.")
+    print(f"\n{'Fifth':<12}{'per year':>10}{'Sharpe':>8}")
+    for group in result["groups"]:
+        ratio = _ratio(group["sharpe"])
+        print(f"{group['name']:<12}{group['annual_return']:>10.1%}{ratio:>8}")
+    if result["spread"]:
+        mean, t_stat = result["spread"]["mean"], result["spread"]["t_stat"]
+        print(f"\nTop minus bottom: {mean:.1%} a year (t-stat {t_stat:.1f})")
+    return 0
+
+
+def _show_step(message: str) -> None:
+    print(f"\r{message:<70}", end="", flush=True)
 
 
 def _validate(args: argparse.Namespace, _: Cache) -> int:
@@ -195,13 +237,7 @@ def _validate(args: argparse.Namespace, _: Cache) -> int:
     walk = WalkForward(args.train_months, args.test_months)
     report = run_validation(space, _request(args), walk)
     _print_validation(report)
-    _print_link("validation", space.validations.save(report, validation_summary(report)))
     return 0
-
-
-def _print_link(page: str, report_id: str) -> None:
-    print(f"\nFull report: http://localhost:8080/{page}/{report_id}")
-    print("(Start the app first with: docker compose up)")
 
 
 def _print_validation(report: dict[str, Any]) -> None:

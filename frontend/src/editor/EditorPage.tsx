@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 
 import { ApiError, fetchStrategy, isNotFound, saveStrategy, startDownload, startRun, type StrategyFile } from "../api";
 import { useJob } from "../useJob";
@@ -19,7 +19,7 @@ export default function EditorPage() {
       <>
         <h1>{isNotFound(state.error) ? "Strategy not found" : "Can't load this strategy"}</h1>
         <p className="lede">
-          <Link to="/strategies">All strategies</Link>
+          <Link to="/backtester">All strategies</Link>
         </p>
       </>
     );
@@ -28,7 +28,6 @@ export default function EditorPage() {
 }
 
 function Workbench({ file }: { file: StrategyFile }) {
-  const navigate = useNavigate();
   const [saved, setSaved] = useState(file);
   const [draft] = useState(() => loadDraft(file.name));
   const [source, setSource] = useState(draft?.source ?? file.source);
@@ -66,30 +65,24 @@ function Workbench({ file }: { file: StrategyFile }) {
     }
   }
 
-  async function run(kind: "backtest" | "validation") {
+  async function run() {
     if (busy) return;
-    const request = toRequest(form, kind, source);
+    const request = toRequest(form, source);
     if (typeof request === "string") {
       setNotice(request);
       return;
     }
     if (!(await save())) return;
-    await start(
-      () => startRun(request),
-      (done) => {
-        if (done.result.validation_id) navigate(`/validation/${done.result.validation_id}`);
-      },
-    );
+    await start(() => startRun(request));
   }
 
   /** Downloads what a failed run was missing, then runs it again. */
   function download(tickers: string[]) {
-    const kind = job?.kind === "validation" ? "validation" : "backtest";
     void start(
       () => startDownload(tickers),
       (done) => {
         const updates = done.result.updates ?? [];
-        if (updates.every((update) => update.ok)) void run(kind);
+        if (updates.every((update) => update.ok)) void run();
       },
     );
   }
@@ -123,7 +116,7 @@ function Workbench({ file }: { file: StrategyFile }) {
       <header className="workbench-head">
         <div>
           <p className="crumb">
-            <Link to="/strategies">Strategies</Link>
+            <Link to="/backtester">Backtester</Link>
           </p>
           <h1>{file.name}</h1>
         </div>
@@ -134,10 +127,7 @@ function Workbench({ file }: { file: StrategyFile }) {
           <button type="button" className="button" onClick={() => void save()} disabled={!changed}>
             Save
           </button>
-          <button type="button" className="button" onClick={() => void run("validation")} disabled={busy}>
-            Validate
-          </button>
-          <button type="button" className="button primary" onClick={() => void run("backtest")} disabled={busy}>
+          <button type="button" className="button primary" onClick={() => void run()} disabled={busy}>
             Backtest
           </button>
         </div>
@@ -164,7 +154,7 @@ function Workbench({ file }: { file: StrategyFile }) {
           value={source}
           onChange={setSource}
           onSave={() => void save()}
-          onRun={() => void run("backtest")}
+          onRun={() => void run()}
           problem={problem}
         />
         <aside>

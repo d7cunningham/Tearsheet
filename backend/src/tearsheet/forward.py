@@ -11,7 +11,6 @@ the orders from the first of them are three days late, just as they would be wit
 import contextlib
 import fcntl
 import hashlib
-import json
 import math
 import shutil
 from collections.abc import Iterator
@@ -351,10 +350,9 @@ class ForwardTests:
 
 
 def _read_report(reports: ReportStore, report_id: str) -> dict[str, Any]:
-    path = reports.path(report_id, "report.json")
-    if path is None:
+    report = reports.read(report_id)
+    if report is None:
         raise ForwardError("There is no report with this ID")
-    report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return report
 
 

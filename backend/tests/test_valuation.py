@@ -15,7 +15,13 @@ from tearsheet.research import dcf
 from tearsheet.research.company import measure_beta
 from tearsheet.research.comps import Company, compare
 from tearsheet.research.dcf import Assumptions, Start
-from tearsheet.research.financials import Financials, Year, load_financials, total_debt
+from tearsheet.research.financials import (
+    Financials,
+    Year,
+    debt_is_known,
+    load_financials,
+    total_debt,
+)
 from tearsheet.research.industry import FINANCE, OTHER, find_peers, sector_of
 from tearsheet.research.quality import check_quality
 from tests.markets import make_market
@@ -232,6 +238,19 @@ def test_peers_prefer_the_same_industry_then_similar_size() -> None:
     assert find_peers(table, 1, None, 100.0, "revenue") == []
 
 
+def test_a_finer_industry_list_comes_first() -> None:
+    rows = [(i, f"P{i}", 2834, 100.0 + i) for i in range(2, 7)]
+    rows += [(1, "OWN", 3571, 100.0), (8, "CODE", 3571, 100.0), (9, "P2-PA", 2834, 100.0)]
+    table = pd.DataFrame(rows, columns=["cik", "ticker", "sic", "revenue"]).assign(assets=100.0)
+
+    def peers(*industry: str) -> list[str]:
+        return find_peers(table, 1, 3571, 100.0, "revenue", industry=industry)
+
+    # With enough of them, the industry code no longer matters. Preferred shares aren't companies.
+    assert peers("P5", "P4", "P3", "P2", "P2-PA", "OWN") == ["P2", "P3", "P4", "P5"]
+    assert peers("P5") == ["P5", "CODE"]
+
+
 # Figures from filings
 
 
@@ -245,12 +264,25 @@ def balance(tag: str, value: float) -> Row:
         ({"LongTermDebtNoncurrent": 80, "LongTermDebtCurrent": 15, "CommercialPaper": 5}, 100),
         ({"LongTermDebtNoncurrent": 80, "DebtCurrent": 20, "LongTermDebtCurrent": 15}, 100),
         ({"LongTermDebt": 95, "LongTermDebtCurrent": 15, "CommercialPaper": 5}, 100),
+        ({"LongTermNotesPayable": 80, "DebtCurrent": 20}, 100),
+        ({"ConvertibleLongTermNotesPayable": 80, "ConvertibleNotesPayableCurrent": 20}, 100),
+        ({"DebtAndCapitalLeaseObligations": 100, "LongTermDebtCurrent": 15}, 100),
         ({}, 0),
     ],
 )
 def test_debt_is_not_counted_twice(rows: dict[str, float], debt: float) -> None:
     filed = company(*(balance(tag, value) for tag, value in rows.items()), balance("Assets", 1))
     assert total_debt(filed, date(2025, 3, 1)) == debt
+
+
+@pytest.mark.parametrize(
+    ("debt", "interest", "known"),
+    [(100, 5, True), (0, 0.1, True), (0, None, True), (0, 5, False), (20, 5, False)],
+)
+def test_debt_that_cannot_explain_the_interest_is_unknown(
+    debt: float, interest: float | None, known: bool
+) -> None:
+    assert debt_is_known(debt, interest, assets=500) is known
 
 
 def test_financials_use_only_what_was_filed(tmp_path: Path) -> None:

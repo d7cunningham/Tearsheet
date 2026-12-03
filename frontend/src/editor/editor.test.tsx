@@ -81,7 +81,7 @@ test("running saves the code first, then runs exactly that code", async () => {
   await vi.waitFor(() => expect(sent("POST", "/api/runs")).toHaveLength(1));
   expect(sent("PUT", "/api/strategies/idea")[0]?.body).toEqual({ source: "new", based_on: "v1" });
   const run = sent("POST", "/api/runs")[0];
-  expect(run?.body).toMatchObject({ kind: "backtest", source: "new", start: null, benchmark: "SPY" });
+  expect(run?.body).toMatchObject({ source: "new", start: null, benchmark: "SPY", train_months: 36 });
   expect(run?.headers["X-Tearsheet"]).toBe("1");
 });
 
@@ -148,7 +148,7 @@ test("restores unsaved code, and still notices a newer file", async () => {
 });
 
 test("turns the settings form into a request", () => {
-  const request = toRequest({ ...DEFAULTS, start: "2010-01-01", spread: "0", testYears: "0.5" }, "validation", "x");
+  const request = toRequest({ ...DEFAULTS, start: "2010-01-01", spread: "0", testYears: "0.5" }, "x");
   expect(request).toMatchObject({
     start: "2010-01-01",
     end: null,
@@ -166,7 +166,7 @@ test.each([
   { trainYears: "0" },
   { start: "2020-01-01", end: "2019-01-01" },
 ])("explains a bad setting: %o", (bad) => {
-  expect(typeof toRequest({ ...DEFAULTS, ...bad }, "validation", "x")).toBe("string");
+  expect(typeof toRequest({ ...DEFAULTS, ...bad }, "x")).toBe("string");
 });
 
 test("makes valid file and class names", () => {

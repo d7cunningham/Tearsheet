@@ -218,9 +218,13 @@ def test_validate_and_holdout(
     output = capsys.readouterr().out
     assert "S, 2022-01-03 to 2024-12-31" in output
     assert "after 2 version(s) tried" in output
-    assert len(ReportStore(tmp_path, "validations").list()) == 1
+    assert main(["backtest", str(path), *options[:2]]) == 0
+    (saved,) = ReportStore(tmp_path).list()
+    report = ReportStore(tmp_path).read(saved["id"])
+    assert report is not None
+    assert len(report["robustness"]["variants"]) == 2
 
-    assert main(["backtest", str(path), "--holdout", "--no-save"]) == 0
+    assert main(["backtest", str(path), "--holdout"]) == 0
     output = capsys.readouterr().out
     assert "S, 2025-01-01 to" in output
-    assert "first look at the holdout" in output
+    assert "first out-of-sample test of S" in output

@@ -32,6 +32,7 @@ MAX_AGE = timedelta(days=460)
 # Fiscal years can have 52 or 53 weeks, so periods match within a tolerance.
 _TOLERANCE = 10
 _YEAR = range(350, 381)
+_SAME_PERIOD = 20
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,28 @@ class Fundamentals:
         lookup = _trailing_year if concept.kind == "flow" else _latest_instant
         found = (lookup(self._known(tag, as_of)) for tag in concept.tags)
         return _freshest(found, as_of)
+
+    def filing_dates(self) -> list[date]:
+        """Return every day on which something was filed, in order."""
+        return sorted({fact.filed for series in self._facts.values() for fact in series})
+
+    def earlier(self, item: str, as_of: date, years: int = 1) -> Value | None:
+        """Return the value of `item` a number of years before the current one.
+
+        It covers the same part of the fiscal year, as it was known on `as_of`.
+        """
+        current = self.latest(item, as_of)
+        if current is None:
+            return None
+        target = current.period_end - timedelta(days=round(365.25 * years))
+        concept = _concept(item)
+        lookup = _trailing_year if concept.kind == "flow" else _latest_instant
+        limit = target + timedelta(days=_SAME_PERIOD)
+        for tag in concept.tags:
+            found = lookup([fact for fact in self._known(tag, as_of) if fact.end <= limit])
+            if found and abs((found.period_end - target).days) <= _SAME_PERIOD:
+                return found
+        return None
 
     def annual(self, item: str, as_of: date) -> list[Value]:
         """Return fiscal-year values, oldest first, as they stood on `as_of`."""

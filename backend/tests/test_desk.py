@@ -1,6 +1,7 @@
 """Company reports from start to finish, against a fake SEC, and the API in front of them."""
 
 import io
+import json
 import os
 import zipfile
 from collections.abc import Iterator
@@ -23,17 +24,21 @@ from tearsheet.data.cache import Cache
 from tearsheet.data.company import INDUSTRIES, TREASURY, update_industries
 from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError, ProviderError
+from tearsheet.data.reddit import MENTIONS
+from tearsheet.data.street import main_figures
 from tearsheet.desk import ResearchDesk, Sources
 from tearsheet.engine.errors import CancelledError
 from tests.test_api import finish
 from tests.test_edgar import client as edgar
 from tests.test_filings import form4, instance, sentence
 from tests.test_prices import price_frame
+from tests.test_street import HEADLINES, reader
 
 TODAY = datetime.now(UTC).date()
 LAST = (TODAY - timedelta(days=60)).year - 1  # The last year with an annual report.
-TICKERS = {"AAA": 1, "BBB": 2, "CCC": 3, "DDD": 4, "BANK": 5, "FORE": 6}
-SIC = {1: 3571, 2: 3571, 3: 3571, 4: 3571, 5: 6021, 6: 3571}
+TICKERS = {"AAA": 1, "BBB": 2, "CCC": 3, "DDD": 4, "BANK": 5, "FORE": 6, "LEND": 7, "SAVE": 8}
+PEERS = ["BBB", "CCC", "BANK", "LEND", "SAVE"]
+SIC = {1: 3571, 2: 3571, 3: 3571, 4: 3571, 5: 6021, 6: 3571, 7: 6021, 8: 6021}
 
 
 class FakePrices:
@@ -156,8 +161,43 @@ def desk(tmp_path: Path) -> ResearchDesk:
     return ResearchDesk(tmp_path)
 
 
+class FakeStreet:
+    """Analysts who like a company more the later its first letter comes."""
+
+    def __init__(self, news: int = 5) -> None:
+        self.asked: list[str] = []
+        self.news = news
+
+    def fetch(self, ticker: str, *, full: bool) -> dict[str, Any]:
+        self.asked.append(ticker)
+        if ticker == "BBB":
+            raise ProviderError("BBB: no analyst data from Yahoo")
+        likes = (ord(ticker[0]) - ord("A")) / 10
+        trend = pd.DataFrame({"current": [5.0 + likes], "90daysAgo": [5.0]}, index=["+1y"])
+        info = {
+            "epsCurrentYear": 5.0,
+            "forwardEps": 5.5,
+            "targetMeanPrice": 70 + 10 * likes,
+            "recommendationMean": 2 - likes,
+            "numberOfAnalystOpinions": 9,
+        }
+        details: dict[str, Any] = {
+            name: []
+            for name in ("counts", "actions", "estimates", "surprises", "industry_companies")
+        }
+        news = [
+            row | {"day": str(TODAY), "link": "https://x.com"} for row in HEADLINES[: self.news]
+        ]
+        more = details | {"next_earnings": None, "industry": "Things", "news": news}
+        return main_figures(info, trend) | (more if full else {})
+
+
+def no_mentions(_: Cache) -> None:
+    raise ProviderError("Reddit mentions couldn't be updated")
+
+
 def sources(prices: FakePrices | None = None, server: EdgarClient | None = None) -> Sources:
-    return Sources(prices or FakePrices(), server or edgar(sec))
+    return Sources(prices or FakePrices(), server or edgar(sec), FakeStreet(), mentions=no_mentions)
 
 
 def test_report_from_start_to_finish(desk: ResearchDesk) -> None:
@@ -243,6 +283,73 @@ def test_data_that_could_not_be_updated_is_pointed_out(desk: ResearchDesk, tmp_p
     assert "The list of industries couldn't be updated" in warnings
 
 
+# The rating and what others say
+
+
+def test_a_report_rates_the_company(desk: ResearchDesk) -> None:
+    desk.refresh("AAA", sources(), peers=PEERS)
+    report = desk.read("AAA")
+    rating = report["rating"]
+    assert rating["reason"] is None
+    assert rating["target"] == pytest.approx(report["snapshot"]["price"] * (1 + rating["upside"]))
+    names = [method["name"] for method in rating["methods"]]
+    assert "Cash flow model" in names
+    assert sum(method["weight"] for method in rating["methods"]) == pytest.approx(1)
+    (listed,) = desk.all()
+    assert [listed[k] for k in ("rating", "target")] == [rating["rating"], rating["target"]]
+    assert report["street"]["target"] == 70
+    assert "news" not in report["street"]
+    # Analysts and Reddit are optional, so one that fails is only mentioned if it is about AAA.
+    assert "Reddit mentions couldn't be updated" in report["warnings"]
+    assert not any("BBB: no analyst data" in warning for warning in report["warnings"])
+
+
+def test_without_a_key_the_news_has_no_weight(desk: ResearchDesk) -> None:
+    desk.refresh("AAA", sources(), peers=PEERS)
+    report = desk.read("AAA")
+    assert "ANTHROPIC_API_KEY" in report["sentiment"]["reason"]
+    news = next(p for p in report["rating"]["components"] if p["name"] == "news")
+    assert (news["score"], news["weight"], news["usual_weight"]) == (None, 0, 0.1)
+
+
+def test_news_is_read_once_and_counts(desk: ResearchDesk) -> None:
+    claude, requests = reader()
+    chosen = replace(sources(), reader=claude)
+    for _ in range(2):
+        desk.refresh("AAA", chosen, peers=PEERS)
+    assert len(requests) == 1  # The same headlines aren't paid for twice.
+    report = desk.read("AAA")
+    news = next(p for p in report["rating"]["components"] if p["name"] == "news")
+    assert (news["score"], news["weight"]) == (report["sentiment"]["score"], pytest.approx(0.1))
+
+    desk.refresh("AAA", replace(chosen, street=FakeStreet(news=0)))
+    assert desk.read("AAA")["sentiment"] == {"reason": "No recent headlines were found."}
+
+
+def test_a_failed_reading_never_shows_an_older_one(desk: ResearchDesk) -> None:
+    desk.refresh("AAA", replace(sources(), reader=reader()[0]))
+    broken = replace(sources(), reader=reader(status=401)[0], street=FakeStreet(news=4))
+    desk.refresh("AAA", broken)
+    assert "didn't accept the API key" in desk.read("AAA")["sentiment"]["reason"]
+
+
+def test_analyst_data_of_peers_is_kept_for_days(desk: ResearchDesk) -> None:
+    street = FakeStreet()
+    for _ in range(2):
+        desk.refresh("AAA", replace(sources(), street=street), peers=["CCC"])
+    assert street.asked == ["AAA", "CCC", "AAA"]
+
+
+def test_reports_from_before_the_rating_still_open(desk: ResearchDesk, tmp_path: Path) -> None:
+    desk.refresh("AAA", sources())
+    path = tmp_path / "research" / "AAA" / "report.json"
+    old = json.loads(path.read_text())
+    del old["rating"], old["street"]
+    path.write_text(json.dumps(old | {"sentiment": {"tone": {}}}))
+    report = desk.read("AAA")
+    assert (report["rating"], report["street"], report["sentiment"]) == (None, None, None)
+
+
 def test_banks_get_no_cash_flow_model(desk: ResearchDesk) -> None:
     desk.refresh("BANK", sources(), peers=["AAA", "BBB", "CCC"])
     report = desk.read("BANK")
@@ -304,6 +411,9 @@ def api(
     desk: ResearchDesk, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
     monkeypatch.setattr(companies, "YahooPrices", FakePrices)
+    monkeypatch.setattr(companies, "YahooStreet", FakeStreet)
+    monkeypatch.setattr("tearsheet.desk.update_treasury", lambda _: None)
+    Cache(tmp_path).write_frame(MENTIONS, pd.DataFrame({"ticker": ["X"]}))
     monkeypatch.setattr(
         companies, "EdgarClient", lambda agent: edgar(sec) if agent else EdgarClient(None)
     )

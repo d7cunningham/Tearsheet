@@ -1,7 +1,7 @@
 """Saved reports.
 
-Each report is a folder holding `report.json` and a small `summary.json` for lists. Backtest
-reports also have every trade in `trades.csv`.
+Each report is a folder holding `report.json`, a small `summary.json` for lists, and every trade in
+`trades.csv`.
 """
 
 import json
@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from tearsheet.data.cache import write_bytes
 
 _ID = re.compile(r"\d{8}-\d{6}-[a-z0-9-]{1,48}-[0-9a-f]{4}")
 
@@ -34,8 +36,8 @@ def is_id(text: str) -> bool:
 class ReportStore:
     """Reads and writes reports under the storage directory."""
 
-    def __init__(self, storage: Path, folder: str = "reports") -> None:
-        self._root = storage / folder
+    def __init__(self, storage: Path) -> None:
+        self._root = storage / "reports"
 
     def save(
         self, report: dict[str, Any], summary: dict[str, Any], trades: pd.DataFrame | None = None
@@ -47,15 +49,26 @@ class ReportStore:
         partial = self._root / f".{report_id}"
         partial.mkdir(parents=True)
         try:
-            for name, content in (("report", report), ("summary", summary)):
-                text = json.dumps(content, allow_nan=False, separators=(",", ":"))
-                (partial / f"{name}.json").write_text(text, encoding="utf-8")
+            _write(partial, report, summary)
             if trades is not None:
                 trades.to_csv(partial / "trades.csv", index=False)
             os.replace(partial, self._root / report_id)
         finally:
             shutil.rmtree(partial, ignore_errors=True)
         return report_id
+
+    def read(self, report_id: str) -> dict[str, Any] | None:
+        """Return a report, or None if there is none with this ID."""
+        path = self.path(report_id, "report.json")
+        if path is None:
+            return None
+        report: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        return report
+
+    def update(self, report_id: str, report: dict[str, Any], summary: dict[str, Any]) -> None:
+        """Replace a saved report, unless it was deleted in the meantime."""
+        if self.path(report_id, "report.json") is not None:
+            _write(self._root / report_id, report, summary)
 
     def list(self) -> list[dict[str, Any]]:
         """Return the summary of every report, newest first."""
@@ -83,3 +96,9 @@ class ReportStore:
             return None
         path = self._root / report_id / name
         return path if path.is_file() else None
+
+
+def _write(folder: Path, report: dict[str, Any], summary: dict[str, Any]) -> None:
+    for name, content in (("report", report), ("summary", summary)):
+        text = json.dumps(content, allow_nan=False, separators=(",", ":"))
+        write_bytes(folder / f"{name}.json", text.encode())

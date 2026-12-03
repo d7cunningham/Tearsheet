@@ -102,7 +102,7 @@ const FULL: Report = {
 };
 
 test.each([
-  [HEALTHY, "Connected, v1.2.3"],
+  [HEALTHY, "Connected"],
   [{ ...HEALTHY, status: "degraded" }, "Storage not writable"],
   [undefined, "Backend offline"],
 ])("shows backend status", async (health, expected) => {
@@ -128,11 +128,43 @@ test("copes with a report that has no benchmark, factors or trades", async () =>
   expect(screen.queryByRole("heading", { name: "Warnings" })).toBeNull();
 });
 
-test.each(["/backtests", "/validation"])("sends the old address %s to the results", async (path) => {
-  open(path, { "/api/results": [] });
-  expect(await screen.findByRole("heading", { name: "Results" })).toBeTruthy();
-  const link = await screen.findByRole("link", { name: "Open a strategy" });
-  expect(link.getAttribute("href")).toBe("/strategies");
+test("the start page has both parts with their latest results", async () => {
+  open("/", {
+    "/api/results": [{ id: "a", name: "MyIdea", created: "2026-12-01", annual_return: 0.1, sharpe: 0.6 }],
+    "/api/companies": [
+      { ticker: "OLD", name: "Old Inc", created: "2026-01-01", price: 10, rating: null, target: null, upside: null },
+      { ticker: "AAA", name: "Example", created: "2026-12-01", price: 10, rating: "Outperform", target: 12, upside: 0.2 },
+    ],
+  });
+  expect((await screen.findByRole("link", { name: "MyIdea" })).getAttribute("href")).toBe("/backtests/a");
+  const [, newest, oldest] = (await screen.findByText("Example")).closest("table")?.rows ?? [];
+  expect([...(newest?.cells ?? [])].map((cell) => cell.textContent)).toEqual([
+    "AAA Example",
+    "Outperform",
+    "$10.00",
+    "$12",
+    "+20%",
+  ]);
+  expect(oldest?.cells[1]?.textContent).toBe("Not rated"); // Made before there were ratings.
+});
+
+test.each([
+  ["/results", "Backtester"],
+  ["/validation/old", "Backtester"],
+  ["/portfolios", "Backtester"],
+  ["/score/backtest", "Equity research"],
+  ["/companies/AAA/score", "No report on AAA yet"],
+])("sends the old address %s to %s", async (path, heading) => {
+  open(path, { "/api/results": [], "/api/companies": [] });
+  expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
+});
+
+test("the search box opens a company from anywhere", async () => {
+  open("/data");
+  const box = screen.getByLabelText("Open the report on a ticker");
+  fireEvent.change(box, { target: { value: "brk.b" } });
+  fireEvent.submit(screen.getByRole("search"));
+  expect(await screen.findByRole("heading", { name: "No report on BRK.B yet" })).toBeTruthy();
 });
 
 test("says when a report doesn't exist", async () => {

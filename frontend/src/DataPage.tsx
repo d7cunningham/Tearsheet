@@ -30,64 +30,69 @@ export function DataPage() {
 
   return (
     <>
-      <h1>Data</h1>
-      <p className="lede">
-        Prices come from Yahoo Finance and financials from the SEC. Backtests only read what is stored here.
-      </p>
-      <form className="form inline" onSubmit={add}>
-        <label>
-          Tickers
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="AAPL MSFT TLT" autoComplete="off" />
-        </label>
-        <button type="submit" className="button primary" disabled={busy}>
-          Download
-        </button>
-        <button
-          type="button"
-          className="button"
-          disabled={busy || tickers.length === 0}
-          onClick={() => download(tickers.map((row) => row.ticker))}
-        >
-          Update all
-        </button>
-      </form>
-      {state.kind === "ready" && !state.data.sec_contact_set && (
-        <p className="note">
-          Company financials are off. The SEC asks for a contact, which you can set as{" "}
-          <code>TEARSHEET_SEC_USER_AGENT</code> in <code>.env</code>.
+      <section>
+        <h1>Data</h1>
+        <p className="lede">
+          Prices come from Yahoo Finance and financials from the SEC. Backtests only read what is stored here.
         </p>
-      )}
-      <JobStatus run={run} />
-      {state.kind === "failed" && <p className="note">Can't load the list. Check that the backend is running.</p>}
-      {state.kind === "ready" && tickers.length === 0 && <p className="note">Nothing downloaded yet.</p>}
-      {tickers.length > 0 && (
-        <div className="scroll">
-          <table className="reports">
-            <thead>
-              <tr>
-                <th scope="col">Ticker</th>
-                <th scope="col">From</th>
-                <th scope="col">To</th>
-                <th scope="col" className="number">
-                  Trading days
-                </th>
-                <th scope="col">SEC financials</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tickers.map((row) => (
-                <tr key={row.ticker}>
-                  <th scope="row">{row.ticker}</th>
-                  <td>{day(row.first)}</td>
-                  <td>{day(row.last)}</td>
-                  <td className="number">{row.days.toLocaleString("en-US")}</td>
-                  <td className={row.financials ? "" : "quiet"}>{row.financials ? "Yes" : "No"}</td>
+        <form className="form inline" onSubmit={add}>
+          <label>
+            Tickers
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="AAPL MSFT TLT" autoComplete="off" />
+          </label>
+          <button type="submit" className="button primary" disabled={busy}>
+            Download
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || tickers.length === 0}
+            onClick={() => download(tickers.map((row) => row.ticker))}
+          >
+            Update all
+          </button>
+        </form>
+        {state.kind === "ready" && !state.data.sec_contact_set && (
+          <p className="note">
+            Company financials are off. The SEC asks for a contact, which you can set as{" "}
+            <code>TEARSHEET_SEC_USER_AGENT</code> in <code>.env</code>.
+          </p>
+        )}
+        <JobStatus run={run} />
+      </section>
+      <section>
+        <h2>Stored tickers{tickers.length > 0 && `, ${tickers.length.toLocaleString("en-US")}`}</h2>
+        {state.kind === "failed" && <p className="note">Can't load the list. Check that the backend is running.</p>}
+        {state.kind === "ready" && tickers.length === 0 && <p className="note">Nothing downloaded yet.</p>}
+        {tickers.length > 0 && (
+          <div className="scroll tall list">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Ticker</th>
+                  <th scope="col">From</th>
+                  <th scope="col">To</th>
+                  <th scope="col" className="number">
+                    Trading days
+                  </th>
+                  <th scope="col">SEC financials</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {tickers.map((row) => (
+                  <tr key={row.ticker}>
+                    <th scope="row">{row.ticker}</th>
+                    <td>{day(row.first)}</td>
+                    <td>{day(row.last)}</td>
+                    <td className="number">{row.days.toLocaleString("en-US")}</td>
+                    <td className={row.financials ? "" : "quiet"}>{row.financials ? "Yes" : "No"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
   );
 }

@@ -22,6 +22,7 @@ from tearsheet.engine.config import BacktestConfig
 from tearsheet.engine.market import Market
 from tearsheet.engine.result import BacktestResult
 from tearsheet.engine.runner import Limits, StrategyInfo, describe_strategy, run_strategy
+from tearsheet.engine.serialize import config_from
 from tearsheet.reports import ReportStore
 from tearsheet.research_log import ResearchLog, result_version, version_key
 
@@ -65,11 +66,6 @@ class Workspace:
         return ReportStore(self.storage)
 
     @property
-    def validations(self) -> ReportStore:
-        """Saved validation reports."""
-        return ReportStore(self.storage, "validations")
-
-    @property
     def log(self) -> ResearchLog:
         """What has been tried."""
         return ResearchLog(self.storage)
@@ -107,6 +103,17 @@ def run_backtest(
     return report, result
 
 
+def read_request(report: dict[str, Any], *, holdout: bool) -> Request:
+    """Return the request that a saved report came from, for another run on other dates."""
+    benchmark = report["benchmark"]["ticker"] if report["benchmark"] else Request.benchmark
+    return Request(
+        source=report["source"],
+        config=config_from(report["settings"]),
+        benchmark=benchmark,
+        holdout=holdout,
+    )
+
+
 def prepare(space: Workspace, request: Request, limits: Limits | None = None) -> Prepared:
     """Read what a strategy needs and load it, cut off before the holdout."""
     lock = space.holdout_start
@@ -120,8 +127,8 @@ def prepare(space: Workspace, request: Request, limits: Limits | None = None) ->
     else:
         if start and start >= lock:
             raise DataError(
-                f"That start date is in the holdout, which is locked from {lock}. Choose an "
-                f"earlier one"
+                f"Data from {lock} on is kept for the out-of-sample test. Choose an earlier start "
+                f"date"
             )
         if end is None or end >= lock:
             end = lock - timedelta(days=1)
@@ -158,10 +165,10 @@ def load_benchmark(cache: Cache, name: str, curve: pd.Series) -> tuple[Benchmark
 
 def _holdout_note(uses: int, name: str) -> str:
     if uses == 1:
-        return f"This is the first look at the holdout for {name}. It only counts once."
+        return f"This is the first out-of-sample test of {name}."
     return (
-        f"This is look number {uses} at the holdout for {name}. Anything changed after an "
-        f"earlier look makes this result less trustworthy."
+        f"This is out-of-sample test number {uses} of {name}. If it was changed after an earlier "
+        f"one, this period is no longer unseen and the result counts for less."
     )
 
 

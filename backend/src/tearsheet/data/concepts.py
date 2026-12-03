@@ -66,7 +66,15 @@ CONCEPTS: dict[str, Concept] = {
     ),
     "capex": Concept(
         "flow",
-        ("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"),
+        (
+            "PaymentsToAcquirePropertyPlantAndEquipment",
+            "PaymentsToAcquireProductiveAssets",
+            "PaymentsForCapitalImprovements",
+            "PaymentsToAcquireOilAndGasPropertyAndEquipment",
+            "PaymentsToExploreAndDevelopOilAndGasProperties",
+            "PaymentsForProceedsFromProductiveAssets",
+            "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+        ),
     ),
     "depreciation_and_amortization": Concept(
         "flow",
@@ -127,6 +135,29 @@ CONCEPTS: dict[str, Concept] = {
         "instant", ("LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent")
     ),
     "debt_current_total": Concept("instant", ("DebtCurrent",)),
+    # Some companies only have notes, or only one total for everything.
+    "notes_noncurrent": Concept(
+        "instant",
+        (
+            "LongTermNotesPayable",
+            "LongTermNotesAndLoans",
+            "ConvertibleLongTermNotesPayable",
+            "ConvertibleDebtNoncurrent",
+            "SeniorLongTermNotes",
+        ),
+    ),
+    "notes_current": Concept(
+        "instant",
+        (
+            "NotesPayableCurrent",
+            "ConvertibleNotesPayableCurrent",
+            "ConvertibleDebtCurrent",
+            "SeniorNotesCurrent",
+        ),
+    ),
+    "debt_combined": Concept(
+        "instant", ("DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations")
+    ),
     "short_term_borrowings": Concept("instant", ("ShortTermBorrowings", "CommercialPaper")),
     "short_term_investments": Concept(
         "instant",

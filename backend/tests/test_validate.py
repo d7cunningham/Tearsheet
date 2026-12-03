@@ -10,15 +10,14 @@ import pytest
 
 from tearsheet.analytics.report import summary as backtest_summary
 from tearsheet.analytics.validation import best_variant
-from tearsheet.backtests import Request, Workspace, run_backtest
+from tearsheet.backtests import Request, Workspace, read_request, run_backtest
 from tearsheet.data.errors import DataError
 from tearsheet.engine.config import BacktestConfig, Costs
 from tearsheet.results import list_results
-from tearsheet.validate import WalkForward, run_validation, summary
+from tearsheet.validate import WalkForward, add_checks, add_out_of_sample, run_validation
 from tests.test_prices import price_frame
 
 LOCK = date(2020, 1, 1)
-KINDS = ("backtest", "validation", "holdout")
 PICK = """
 from tearsheet.engine.strategy import Strategy
 
@@ -60,7 +59,7 @@ def test_backtests_stop_before_the_holdout(space: Workspace) -> None:
         report, _ = run_backtest(space, request(end=end))
         assert report["end"] == "2019-12-31"
         assert report["warnings"] == ["No factor data: the risk-free rate is taken as zero."]
-    with pytest.raises(DataError, match="in the holdout"):
+    with pytest.raises(DataError, match="kept for the out-of-sample test"):
         run_backtest(space, request(start=LOCK))
     with pytest.raises(DataError, match="after the end"):
         run_backtest(space, request(start=date(2018, 1, 1), end=date(2017, 1, 1)))
@@ -70,9 +69,9 @@ def test_backtests_stop_before_the_holdout(space: Workspace) -> None:
 def test_using_the_holdout_is_logged_and_flagged(space: Workspace) -> None:
     report, _ = run_backtest(space, request(holdout=True))
     assert report["start"] == "2020-01-01"
-    assert "first look" in report["warnings"][0]
+    assert "first out-of-sample test" in report["warnings"][0]
     again, _ = run_backtest(space, request(holdout=True))
-    assert "look number 2" in again["warnings"][0]
+    assert "test number 2" in again["warnings"][0]
     assert [use["strategy"] for use in space.log.holdout_uses()] == ["Pick", "Pick"]
     assert space.log.trials("Pick") == []  # It isn't another attempt at finding a strategy.
     with pytest.raises(DataError, match="Leave out the dates"):
@@ -130,7 +129,6 @@ def test_every_version_counts_towards_the_deflated_sharpe(space: Workspace) -> N
     assert report["deflated"]["trials"] == len(report["variants"]) == 2
     tweaked = request(source=PICK.replace("1.0}", "0.9}"))
     assert run_validation(space, tweaked, WALK)["deflated"]["trials"] == 4
-    assert summary(report)["versions"] == 2
 
 
 def test_validation_without_a_grid_or_enough_history(space: Workspace) -> None:
@@ -156,24 +154,61 @@ def test_a_strategy_that_never_trades(space: Workspace) -> None:
     assert best_variant(np.ones((10, 2)), np.zeros(10)) == 0
 
 
-def test_results_are_matched_by_logic_and_settings(space: Workspace) -> None:
-    def backtest(**changes: object) -> None:
-        report, result = run_backtest(space, request(**changes))
-        space.reports.save(report, backtest_summary(report), result.trades)
+def save(space: Workspace, **changes: object) -> str:
+    report, result = run_backtest(space, request(**changes))
+    return space.reports.save(report, backtest_summary(report), result.trades)
 
-    backtest()
-    validation = run_validation(space, request(source=PICK + "# A comment\n"), WALK)
-    space.validations.save(validation, summary(validation))
-    backtest(holdout=True)
-    backtest(source=PICK.replace("1.0}", "0.9}"))
-    backtest(config=BacktestConfig(costs=Costs(spread_bps=50)))
-    rows = list_results(space)
-    versions = {kind: [r["version"] for r in rows if r["kind"] == kind] for kind in KINDS}
-    (validated,), (held_out,) = versions["validation"], versions["holdout"]
-    assert validated == held_out
-    assert versions["backtest"].count(validated) == 1
-    assert len(set(versions["backtest"])) == 3
-    assert not any(row["saw_holdout"] for row in rows)
+
+def test_the_checks_become_part_of_the_backtest(space: Workspace) -> None:
+    report, _ = run_backtest(space, request())
+    add_checks(space, request(), report, WALK)
+    checks = report["robustness"]
+    assert checks["reason"] is None
+    assert len(checks["variants"]) == 2
+    assert "source" not in checks  # The report already has it.
+    brief = backtest_summary(report)
+    assert brief["walk_forward_sharpe"] == checks["walk_forward"]["metrics"]["sharpe"]
+    assert brief["deflated_probability"] == checks["deflated"]["probability"]
+    assert brief["out_of_sample_sharpe"] is None
+
+
+def test_a_backtest_that_cannot_be_checked_is_still_a_backtest(space: Workspace) -> None:
+    short = request(start=date(2019, 6, 1))
+    report, _ = run_backtest(space, short)
+    add_checks(space, short, report, WALK)
+    assert "at least 252" in report["robustness"]["reason"]
+    assert backtest_summary(report)["walk_forward_sharpe"] is None
+
+
+def test_out_of_sample_repeats_the_saved_backtest(space: Workspace) -> None:
+    """Code, settings and benchmark come from the report, and every look is counted."""
+    config = BacktestConfig(costs=Costs(spread_bps=50))
+    report, _ = run_backtest(space, request(config=config, start=date(2016, 1, 4)))
+    again = read_request(report, holdout=True)
+    assert (again.source, again.config, again.benchmark) == (PICK, config, "BBB")
+    for looks in (1, 2):
+        found, _ = run_backtest(space, again)
+        add_out_of_sample(space, report, found)
+        added = report["out_of_sample"]
+        assert (added["start"], added["end"], added["looks"]) == ("2020-01-01", "2021-06-30", looks)
+    # The backtest itself stays as it was.
+    assert (report["start"], report["end"]) == ("2016-01-04", "2019-12-31")
+    assert backtest_summary(report)["out_of_sample_sharpe"] == added["metrics"]["sharpe"]
+
+
+def test_results_are_matched_by_logic_and_settings(space: Workspace) -> None:
+    ids = [
+        save(space),
+        save(space, source=PICK + "# A comment\n"),
+        save(space, source=PICK.replace("1.0}", "0.9}")),
+        save(space, config=BacktestConfig(costs=Costs(spread_bps=50))),
+    ]
+    save(space, holdout=True)  # These used to be reports of their own.
+    versions = {row["id"]: row["version"] for row in list_results(space)}
+    assert set(versions) == set(ids)
+    assert versions[ids[0]] == versions[ids[1]]
+    assert len(set(versions.values())) == 3
+    assert not any(row["saw_holdout"] for row in list_results(space))
 
 
 def test_results_saved_before_versions_existed(space: Workspace) -> None:
@@ -181,13 +216,7 @@ def test_results_saved_before_versions_existed(space: Workspace) -> None:
     early = replace(space, holdout_start=date(2030, 1, 1))
     report, result = run_backtest(early, request())
     version = report.pop("version")
-    space.reports.save(report, backtest_summary(report), result.trades)
-    validation = run_validation(space, request(), WALK)
-    assert validation.pop("version") == version
-    old = {k: v for k, v in summary(validation).items() if k not in ("annual_return", "version")}
-    space.validations.save(validation, old)
-
-    rows = {row["kind"]: row for row in list_results(space)}
-    assert rows["backtest"]["version"] == rows["validation"]["version"] == version
-    assert rows["validation"]["annual_return"] == validation["metrics"]["annual_return"]
-    assert rows["backtest"]["saw_holdout"]  # It ran to 2021, and the holdout starts in 2020.
+    space.reports.save(report, backtest_summary(report | {"version": None}), result.trades)
+    (row,) = list_results(space)
+    assert row["version"] == version
+    assert row["saw_holdout"]  # It ran to 2021, and the holdout starts in 2020.

@@ -21,7 +21,7 @@ export const REFERENCE: Group[] = [
       { code: 'schedule = "monthly"', meaning: "Or daily, weekly" },
       { code: "warmup = 200", meaning: "Days of history needed first" },
       { code: 'fundamentals = ["net_income"]', meaning: "SEC data, as known on each day" },
-      { code: 'grid = {"window": [50, 100]}', meaning: "Values to try when validating" },
+      { code: 'grid = {"window": [50, 100]}', meaning: "Values the walk-forward analysis chooses from" },
     ],
   },
   {

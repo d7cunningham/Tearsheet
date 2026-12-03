@@ -11,6 +11,7 @@ import re
 import tempfile
 import time
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,7 @@ class Cache:
                 )
         _write_parquet(prices, self._price_path(ticker))
 
-    def read_prices(self, tickers: Sequence[str]) -> pd.DataFrame:
+    def read_prices(self, tickers: Sequence[str], since: date | None = None) -> pd.DataFrame:
         """Return as-traded prices for `tickers`, with a `ticker` column."""
         missing = [ticker for ticker in tickers if not self.has_prices(ticker)]
         if missing:
@@ -63,7 +64,11 @@ class Cache:
                 missing,
             )
         parts = [
-            _query("SELECT * FROM read_parquet(?) ORDER BY date", str(self._price_path(ticker)))
+            _query(
+                "SELECT * FROM read_parquet(?) WHERE date >= ? ORDER BY date",
+                str(self._price_path(ticker)),
+                since or date(1800, 1, 1),
+            )
             for ticker in tickers
         ]
         return pd.concat(
@@ -153,11 +158,39 @@ class Cache:
         path = self.root / f"{name}.parquet"
         return (time.time() - path.stat().st_mtime) / 86_400 if path.exists() else float("inf")
 
+    # What analysts, the press and other investors say. Each is a JSON object.
+
+    def _opinion_path(self, kind: str, ticker: str) -> Path:
+        return self.root / kind / f"{ticker}.json"
+
+    def write_opinion(self, kind: str, ticker: str, content: dict[str, Any]) -> None:
+        """Store analyst data (`street`) or a reading of the news (`news`) about a company."""
+        text = json.dumps(content, allow_nan=False)
+        write_bytes(self._opinion_path(kind, ticker), text.encode())
+
+    def read_opinion(self, kind: str, ticker: str) -> dict[str, Any] | None:
+        """Return what was stored, or None."""
+        path = self._opinion_path(kind, ticker)
+        if not path.exists():
+            return None
+        content: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        return content
+
+    def opinion_age_days(self, kind: str, ticker: str) -> float:
+        """Return the days since it was stored, or infinity if it never was."""
+        path = self._opinion_path(kind, ticker)
+        return (time.time() - path.stat().st_mtime) / 86_400 if path.exists() else float("inf")
+
     # Companies and their filings
 
     def write_profile(self, cik: int, profile: dict[str, Any]) -> None:
         """Store a company's details and list of filings."""
         write_bytes(self.root / "companies" / f"{cik:010d}.json", json.dumps(profile).encode())
+
+    def profile_age_days(self, cik: int) -> float:
+        """Return the days since a company's details were stored, or infinity without them."""
+        path = self.root / "companies" / f"{cik:010d}.json"
+        return (time.time() - path.stat().st_mtime) / 86_400 if path.exists() else float("inf")
 
     def read_profile(self, cik: int) -> dict[str, Any] | None:
         """Return a company's details and list of filings, or None if never downloaded."""
@@ -180,6 +213,25 @@ class Cache:
         """Return a file of a filing, or None if never downloaded."""
         path = self._document_path(cik, accession, name)
         return gzip.decompress(path.read_bytes()) if path.exists() else None
+
+    def _counts_path(self, cik: int) -> Path:
+        return self.root / "score" / "tone" / f"{cik:010d}.json"
+
+    def write_count(self, cik: int, accession: str, count: dict[str, int]) -> None:
+        """Store the word counts of a filing."""
+        counts = self._counts(cik) | {accession: count}
+        write_bytes(self._counts_path(cik), json.dumps(counts).encode())
+
+    def read_count(self, cik: int, accession: str) -> dict[str, int] | None:
+        """Return the word counts of a filing, or None if it was never counted."""
+        return self._counts(cik).get(accession)
+
+    def _counts(self, cik: int) -> dict[str, dict[str, int]]:
+        path = self._counts_path(cik)
+        if not path.exists():
+            return {}
+        counts: dict[str, dict[str, int]] = json.loads(path.read_text(encoding="utf-8"))
+        return counts
 
 
 def write_bytes(path: Path, content: bytes) -> None:

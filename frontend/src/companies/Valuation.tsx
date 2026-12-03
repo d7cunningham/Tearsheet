@@ -7,10 +7,11 @@ import {
   explainError,
   type ForecastYear,
   type ModelResult,
+  type Rating,
   valueCompany,
 } from "../api";
 import { day, dollars, money, percent, signedPercent, times } from "../format";
-import { Fact } from "../report/ReportPage";
+import { Fact, Headings } from "../parts";
 import type { TabProps } from "./CompanyPage";
 import { ValueRanges } from "./ValueRanges";
 
@@ -27,13 +28,16 @@ const FIELDS: [keyof Assumptions, string, string][] = [
 
 export function Valuation(props: TabProps) {
   const { company } = props;
-  const { valuation } = company;
+  const { valuation, rating } = company;
   return (
     <>
-      <section>
-        <h2>Valuation range</h2>
-        <ValueRanges company={company} />
-      </section>
+      <div className="split">
+        {rating?.reason === null && <PriceTarget rating={rating} price={company.snapshot.price} />}
+        <section>
+          <h2>Estimates of value</h2>
+          <ValueRanges company={company} />
+        </section>
+      </div>
       {valuation.reason === null ? (
         // A refreshed report has new figures to start from.
         <Model key={company.created} {...props} model={valuation} />
@@ -45,6 +49,47 @@ export function Valuation(props: TabProps) {
       )}
       <Peers {...props} />
     </>
+  );
+}
+
+/** How the estimates become one number. */
+function PriceTarget({ rating, price }: { rating: Rating; price: number }) {
+  return (
+    <section>
+      <h2>Price target</h2>
+      <div className="scroll">
+        <table>
+          <Headings names={["Method", "Weight", "In 12 months"]} />
+          <tbody>
+            {rating.methods.map((method) => (
+              <tr key={method.name}>
+                <th scope="row" className="wrap">
+                  {method.name}
+                  <span className="hint">{method.detail}</span>
+                </th>
+                <td className="number">{percent(method.weight, 0)}</td>
+                <td className="number">{dollars(method.value)}</td>
+              </tr>
+            ))}
+            <tr className="total">
+              <th scope="row">Fair value</th>
+              <td />
+              <td className="number">{dollars(rating.fair_value)}</td>
+            </tr>
+            <tr className="total">
+              <th scope="row">12-month target</th>
+              <td />
+              <td className="number">{dollars(rating.target)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="note">
+        The price is {dollars(price, 2)}. The target assumes that half of the gap to fair value closes within a year,
+        because prices rarely move all the way.
+        {rating.wide && " The estimates are far apart here, so the target says less than usual."}
+      </p>
+    </section>
   );
 }
 
@@ -339,7 +384,7 @@ function Peers({ company, rebuild, busy }: TabProps) {
       </div>
       {editing && (
         <form
-          className="form inline tight"
+          className="form inline"
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
             submit(list.split(/[\s,]+/).filter(Boolean));
@@ -370,7 +415,7 @@ function Peers({ company, rebuild, busy }: TabProps) {
       <p className="note">
         {company.peers_chosen
           ? "You chose these companies."
-          : "Chosen by industry code first and size second, as the SEC records them. The codes are old and broad, so check that these are real competitors."}{" "}
+          : "Chosen by industry first and size second. Check that these are real competitors, because the rating depends on them."}{" "}
         Growth is over the last fiscal year. Latest figures: {day(company.snapshot.period_end)}.
       </p>
       {comps.implied.length > 0 && (

@@ -3,7 +3,7 @@
 Everything takes an `as_of` date and uses only what had been filed before it.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import pairwise
@@ -11,7 +11,7 @@ from statistics import mean
 
 from tearsheet.data.cache import Cache
 from tearsheet.data.errors import DataError
-from tearsheet.data.fundamentals import Fundamentals
+from tearsheet.data.fundamentals import Fundamentals, Value
 from tearsheet.data.loader import load_fundamentals, load_splits
 
 _SAME_YEAR = timedelta(days=10)
@@ -52,10 +52,13 @@ class Year:
 
     @property
     def free_cash_flow(self) -> float | None:
-        """Operating cash flow less capital expenditure."""
-        if self.operating_cash_flow is None:
+        """Operating cash flow less capital expenditure.
+
+        Unknown if the spending is, since nearly every company has some.
+        """
+        if self.operating_cash_flow is None or self.capex is None:
             return None
-        return self.operating_cash_flow - (self.capex or 0.0)
+        return self.operating_cash_flow - self.capex
 
     @property
     def tax_rate(self) -> float | None:
@@ -94,6 +97,9 @@ _ITEMS = {
 _PARTS = {"_depreciation": "depreciation", "_amortization": "amortization_of_intangibles"}
 
 
+_NOTABLE_INTEREST, _HIGHEST_RATE = 0.004, 0.15
+
+
 @dataclass(frozen=True)
 class Financials:
     """What was known about a company on a date.
@@ -115,6 +121,11 @@ class Financials:
     def net_claims(self) -> float:
         """What stands between the value of the business and that of its shares."""
         return self.debt + self.minority_interest + self.preferred_stock - self.cash
+
+    @property
+    def debt_known(self) -> bool:
+        """Whether `debt` seems complete."""
+        return debt_is_known(self.debt, self.latest.interest_expense, self.latest.total_assets)
 
     def average(self, name: str, over: str = "revenue", years: int = 3) -> float | None:
         """Return the average of one figure as a share of another over recent fiscal years."""
@@ -178,9 +189,14 @@ def load_financials(cache: Cache, ticker: str, as_of: date) -> Financials:
 
 def total_debt(company: Fundamentals, as_of: date) -> float:
     """Add up borrowings, whichever way a company reports them. Leases are left out."""
+    return add_up_debt(lambda item: company.latest(item, as_of))
+
+
+def add_up_debt(lookup: Callable[[str], Value | None]) -> float:
+    """Add up borrowings from a function that returns balance sheet items."""
 
     def get(item: str) -> float | None:
-        found = company.latest(item, as_of)
+        found = lookup(item)
         return found.value if found else None
 
     short = get("debt_current_total")
@@ -193,7 +209,21 @@ def total_debt(company: Fundamentals, as_of: date) -> float:
     whole = get("debt_long_term_total")
     if whole is not None:
         return whole + (get("short_term_borrowings") or 0.0)
-    return short
+    notes = get("notes_noncurrent")
+    if notes is not None:
+        return notes + (short or get("notes_current") or 0.0)
+    return get("debt_combined") or short
+
+
+def debt_is_known(debt: float, interest: float | None, assets: float | None) -> bool:
+    """Whether the debt that was found could explain the interest paid.
+
+    Some companies, such as Ford, only report their debt by division, and the SEC's data leaves that
+    out.
+    """
+    if not interest or not assets or interest < _NOTABLE_INTEREST * assets:
+        return True
+    return interest <= _HIGHEST_RATE * debt
 
 
 def _year(end: date, values: dict[str, float | None]) -> Year:

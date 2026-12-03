@@ -4,20 +4,19 @@ A backtesting engine and an equity research platform that share the same point-i
 data. In quant finance, a tearsheet summarises a strategy; in equity research, it
 summarises a company. This project produces both.
 
-> **Status: in development.** You can write, backtest, validate and forward-test strategies, keep
-> paper portfolios, and create company reports. The investibility score isn't built yet. See the
+> **Status: in development.** Sector reports and export aren't built yet. See the
 > [changelog](CHANGELOG.md).
 
-![The valuation part of a company report](docs/images/company.png)
+![The home page, with the backtester on the left and company reports on the right](docs/images/home.png)
 
-## The idea
+## What it does
 
-- **Quant:** backtest Python strategies with realistic costs and structural protection
-  against look-ahead bias, then forward-test them on new data.
-- **Research:** turn a US stock ticker into a structured report covering valuation,
-  business breakdown, filing analysis and a transparent investibility score.
-- **The link between them:** the score is computed point-in-time, so the engine can test
-  whether it would have predicted returns.
+- **Algorithm backtester:** write a trading strategy in Python and run it on years of real prices, with
+  realistic costs and protection against look-ahead bias. Every run is checked for luck and overfitting.
+  Then test it on data it has never seen, and forward-test it from today.
+- **Equity research report:** enter a ticker and get a report like a sell-side note: a rating (Outperform,
+  Peer Perform or Underperform), a 12-month price target, what Wall Street says, news sentiment, valuation,
+  financials and filings.
 
 ## Run it
 
@@ -40,12 +39,10 @@ make check   # formatting, linting, types, tests and frontend build
 
 ## Run a backtest
 
-Open <http://localhost:8080/strategies>, choose a strategy and press **Backtest**. If it needs data
+Open <http://localhost:8080/backtester>, choose a strategy and press **Backtest**. If it needs data
 that isn't stored yet, the page offers to download it.
 
 ![The strategy editor with a finished backtest below the code](docs/images/editor.png)
-
-![A strategy report: account value against SPY on a log scale](docs/images/report.png)
 
 The same thing from the command line:
 
@@ -87,19 +84,18 @@ class SectorMomentum(Strategy):
 
 More examples are in [strategies](strategies).
 
-## Validate a strategy
+### Robustness
 
-It is easy to find a strategy that worked in the past by trying enough of them. **Validate** in the
-editor, or `make validate STRATEGY=sector_momentum`, runs these checks:
+It is easy to find a strategy that worked in the past by trying enough of them. So every backtest also
+runs these checks:
 
 | Check | What it measures |
 |---|---|
 | Walk-forward analysis | Performance when parameters are chosen on past data only |
 | Bootstrap simulation | The range of outcomes across 2,000 resampled histories, and how often it beats SPY |
 | Deflated Sharpe ratio | Confidence in the Sharpe ratio, given how many versions were tried |
-| Holdout test | Performance on a final period that nothing else uses |
 
-![A validation report](docs/images/validation.png)
+![The robustness part of a backtest](docs/images/robustness.png)
 
 To give walk-forward something to choose between, add a grid of values for any class attribute:
 
@@ -108,10 +104,14 @@ To give walk-forward something to choose between, add a grid of values for any c
     grid = {"lookback": [63, 126, 189, 252]}
 ```
 
-Data from 1 January 2025 on is the holdout. Backtests never include it, and every deliberate look
-is logged. The [design notes](docs/decisions/0006-validation.md) explain the methods and their limits.
+### Out-of-sample test
 
-## Forward-test a strategy
+Backtests never include data from 1 January 2025 on. When a strategy is finished, the **Out-of-sample**
+tab of its report runs it there and compares the two. Every such run is logged, because the period
+only counts as unseen once. The [design notes](docs/decisions/0006-validation.md) explain the methods
+and their limits.
+
+### Forward test
 
 **Start forward test** on a report freezes its code and settings. After every market close the app
 downloads new prices and logs what the strategy decides. Orders fill at the first market open after
@@ -121,26 +121,59 @@ Each log entry contains the hash of the one before, so an edited record is notic
 shown as a result. The app has to be running to make decisions. If it was off, it catches up and
 marks those days as late.
 
-**Paper portfolios** work the same way for trades you pick yourself.
-
 ## Create a company report
 
-Company reports need the SEC contact described above. Open <http://localhost:8080/companies> and
-enter a US ticker.
+Company reports need the SEC contact described above. Open <http://localhost:8080/research> and enter
+a ticker. Any US-listed company that files a 10-K works, in the S&P 500 or not. A new one takes a
+minute or so, because similar companies are downloaded too.
+
+![A company report: rating, price target and the components behind them](docs/images/company.png)
 
 | Tab | Contents |
 |---|---|
-| Summary | Price against SPY, every valuation estimate on one scale, key figures |
-| Valuation | Cash flow model with editable assumptions, bear, base and bull cases, sensitivity table, comparable companies |
-| Business | Ten years of results, revenue by segment, product and region, use of cash |
-| Filings | Wording changes in the latest 10-K and 10-Q, insider trades, fund holdings, announcements, earnings quality |
-| Thesis | Your own view, which a refresh keeps |
+| Report | Rating, target, summary, strengths and weaknesses, every estimate of value on one scale |
+| Valuation | How the target was reached, a cash flow model with editable assumptions, comparable companies |
+| Street and sentiment | Analysts' ratings, targets, estimates and latest changes by firm, news sentiment, short interest |
+| Financials | Ten years of results, revenue by segment, product and region, comparison with similar companies |
+| Filings | Wording changes in the latest 10-K and 10-Q, insider trades, fund holdings, earnings quality |
+| Notes | Your own thesis, which a refresh keeps |
+
+### Rating
+
+Seven components are scored from 0 to 100, where 50 is a typical similar company. 60 and up is
+Outperform, and 40 and below is Underperform.
+
+| Component | Weight |
+|---|---|
+| Valuation: return to the price target against the return investors should require | 30% |
+| Growth | 15% |
+| Quality of profits | 15% |
+| Financial health | 10% |
+| Momentum | 10% |
+| Wall Street analysts | 10% |
+| News sentiment, read by AI | 10% |
+
+The **price target** combines the company's own usual multiple, the multiples of similar companies and
+a cash flow model. It assumes that half of the gap to that value closes within a year.
+
+**The weights are a judgement and haven't been tested on the past.** An earlier score with many of the same
+measures was tested, and [it didn't predict returns](docs/decisions/0010-investibility-score.md). Read
+the rating as a structured summary and not as a forecast. The
+[design notes](docs/decisions/0011-rating-and-target.md) have every rule.
+
+### News sentiment
+
+Claude reads up to 40 recent headlines and labels each one from very negative to very positive. A
+fixed rule turns the labels into the score, and the report links to every headline. This is
+the only part that uses AI. It is optional and costs a few cents per report: set `ANTHROPIC_API_KEY`
+in `.env`. Without a key, its weight goes to the other components.
+
+![Wall Street's ratings, targets and estimates](docs/images/street.png)
 
 ![Wording changes between two annual reports](docs/images/wording.png)
 
-Everything is calculated from filings and prices with published methods, and no AI is involved. The
-[design notes](docs/decisions/0008-company-reports.md) explain them and their limits. Fund holdings
-are a separate 200 MB download, started with a button on the Filings tab.
+Fund holdings are a separate 200 MB download, started with a button on the Filings tab. The
+[design notes](docs/decisions/0008-company-reports.md) explain the methods.
 
 ## Speed
 
@@ -163,8 +196,8 @@ Measured on an Apple M3 Pro with Python 3.13.18 and backtrader 1.9.78.123, takin
 |---|---|
 | `backend/src/tearsheet/data` | Data providers, local cache, point-in-time lookups |
 | `backend/src/tearsheet/engine` | Backtest engines, execution and cost models |
-| `backend/src/tearsheet/analytics` | Metrics, factor attribution, validation |
-| `backend/src/tearsheet/research` | Valuation, peers, filing analysis |
+| `backend/src/tearsheet/analytics` | Metrics, factor attribution, robustness checks |
+| `backend/src/tearsheet/research` | Valuation, price target, rating, peers, filing analysis |
 | `backend/src/tearsheet/api` | FastAPI routes |
 | `frontend` | React and TypeScript app |
 | `docs/decisions` | Design decisions and the reasons for them |
@@ -178,11 +211,14 @@ Measured on an Apple M3 Pro with Python 3.13.18 and backtrader 1.9.78.123, takin
 - Company reports cover companies that file a 10-K, so not funds or most foreign companies. Banks,
   insurers and property trusts get no cash flow model. A few companies with several share classes,
   such as Berkshire Hathaway and Visa, can't be covered.
+- Analysts' figures come from Yahoo Finance, which can be late or wrong. Their research notes are only
+  for the banks' clients.
 - Strategy code isn't sandboxed from your files or network. Only run code you trust, and don't put
   the app on the internet.
 - More detail: [data](docs/decisions/0002-data-layer.md),
   [engine](docs/decisions/0003-backtest-engine.md),
   [browser](docs/decisions/0005-browser-backtests.md),
-  [validation](docs/decisions/0006-validation.md),
-  [forward tests](docs/decisions/0007-forward-tests.md) and
-  [company reports](docs/decisions/0008-company-reports.md).
+  [robustness](docs/decisions/0006-validation.md),
+  [forward tests](docs/decisions/0007-forward-tests.md),
+  [company reports](docs/decisions/0008-company-reports.md) and
+  [the rating](docs/decisions/0011-rating-and-target.md).

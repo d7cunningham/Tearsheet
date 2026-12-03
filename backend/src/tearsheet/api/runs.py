@@ -1,4 +1,4 @@
-"""Start, follow and cancel work: backtests, validations and downloads."""
+"""Start, follow and cancel work: backtests, out-of-sample tests and downloads."""
 
 import contextlib
 import threading
@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from tearsheet.analytics.report import summary
 from tearsheet.api.deps import CurrentSettings, RunningJobs, Space
 from tearsheet.api.strategies import Source
-from tearsheet.backtests import Request, Workspace, run_backtest
+from tearsheet.backtests import Request, Workspace, read_request, run_backtest
 from tearsheet.config import Settings
 from tearsheet.daily import run_daily
 from tearsheet.data.cache import Cache
@@ -27,9 +27,7 @@ from tearsheet.engine.errors import CancelledError
 from tearsheet.engine.runner import Limits
 from tearsheet.forward import ForwardTests
 from tearsheet.jobs import Job, Jobs, State
-from tearsheet.reports import ReportStore
-from tearsheet.validate import WalkForward, run_validation
-from tearsheet.validate import summary as validation_summary
+from tearsheet.validate import WalkForward, add_checks, add_out_of_sample
 
 router = APIRouter()
 
@@ -94,9 +92,8 @@ class RunSettings(BaseModel):
 
 
 class Run(BaseModel):
-    """A strategy to run. `holdout` trades only the locked period and is logged."""
+    """A strategy to backtest and check."""
 
-    kind: Literal["backtest", "validation", "holdout"]
     source: Source
     settings: RunSettings = RunSettings()
     start: date | None = None
@@ -122,23 +119,20 @@ def start_run(run: Run, space: Space, jobs: RunningJobs) -> JobStatus:
             start=run.start,
             end=run.end,
             benchmark=normalise_ticker(run.benchmark),
-            holdout=run.kind == "holdout",
         )
     except (ValueError, DataError) as error:
         raise HTTPException(400, str(error)) from error
     walk = WalkForward(run.train_months, run.test_months)
 
-    def work(job: Job) -> dict[str, Any]:
-        if run.kind == "validation":
-            return _validate(space, request, walk, job)
-        return _backtest(space, request, job)
-
-    return JobStatus.of(jobs.start(run.kind, work))
+    return JobStatus.of(jobs.start("backtest", lambda job: _backtest(space, request, walk, job)))
 
 
-def _backtest(space: Workspace, request: Request, job: Job) -> dict[str, Any]:
+def _backtest(space: Workspace, request: Request, walk: WalkForward, job: Job) -> dict[str, Any]:
     began = time.perf_counter()
+    job.progress = "Running the backtest"
     report, result = run_backtest(space, request, Limits(cancel=job.cancel))
+    job.progress = "Checking how robust it is"
+    add_checks(space, request, report, walk, Limits(seconds=900, cancel=job.cancel))
     brief = summary(report)
     return {
         "report_id": space.reports.save(report, brief, result.trades),
@@ -150,9 +144,23 @@ def _backtest(space: Workspace, request: Request, job: Job) -> dict[str, Any]:
     }
 
 
-def _validate(space: Workspace, request: Request, walk: WalkForward, job: Job) -> dict[str, Any]:
-    report = run_validation(space, request, walk, Limits(seconds=900, cancel=job.cancel))
-    return {"validation_id": space.validations.save(report, validation_summary(report))}
+@router.post("/reports/{report_id}/out-of-sample", status_code=202)
+def start_out_of_sample(report_id: str, space: Space, jobs: RunningJobs) -> JobStatus:
+    """Run a saved backtest on the locked final period and add the result to its report."""
+    report = space.reports.read(report_id)
+    if report is None:
+        raise HTTPException(404, "There is no report with this ID")
+
+    def work(job: Job) -> dict[str, Any]:
+        request = read_request(report, holdout=True)
+        found, _ = run_backtest(space, request, Limits(cancel=job.cancel))
+        # Read again, because another test may have been saved in the meantime.
+        latest = space.reports.read(report_id) or report
+        add_out_of_sample(space, latest, found)
+        space.reports.update(report_id, latest, summary(latest))
+        return {"report_id": report_id}
+
+    return JobStatus.of(jobs.start("out-of-sample", work))
 
 
 @router.get("/runs/{job_id}")
@@ -220,9 +228,9 @@ def start_daily(
     space: Workspace,
     settings: Settings,
     jobs: Jobs,
-    deploy: tuple[ReportStore, str] | None = None,
+    deploy: str | None = None,
 ) -> JobStatus:
-    """Run the daily routine in the background, optionally starting a new forward test first."""
+    """Run the daily routine in the background, or start a forward test of a saved backtest."""
 
     def refresh(job: Job) -> list[Update]:
         def progress(message: str) -> None:
@@ -235,14 +243,13 @@ def start_daily(
         with turn(job):
             if deploy is None:
                 return {"updates": refresh(job)}
-            reports, report_id = deploy
             tests = ForwardTests(space)
-            tickers = tests.tickers_for(reports, report_id)
+            tickers = tests.tickers_for(space.reports, deploy)
             for update in _download(space.cache, tickers, settings.sec_user_agent, job):
                 if update.kind == "prices" and not update.ok:
                     raise DataError(update.message)
             job.progress = "First decision"
-            test_id = tests.deploy(reports, report_id, datetime.now(UTC))
+            test_id = tests.deploy(space.reports, deploy, datetime.now(UTC))
             tests.update(test_id, datetime.now(UTC), Limits(cancel=job.cancel))
             return {"forward_id": test_id}
 
@@ -253,6 +260,7 @@ def start_daily(
 def turn(job: Job) -> Iterator[None]:
     """Wait for other downloads to finish, then keep others waiting."""
     while not _downloading.acquire(timeout=0.5):
+        job.progress = "Waiting for another download to finish"
         if job.cancel.is_set():
             raise CancelledError("Cancelled")
     try:

@@ -9,7 +9,7 @@ const FULL_COLOR = 0.1;
 export function cellColor(value: number | null): string | undefined {
   if (value === null) return undefined;
   const strength = Math.min(Math.abs(value) / FULL_COLOR, 1) * 55;
-  return `color-mix(in srgb, var(${value < 0 ? "--red" : "--green"}) ${strength.toFixed(0)}%, var(--neutral))`;
+  return `color-mix(in srgb, var(${value < 0 ? "--red" : "--green"}) ${strength.toFixed(0)}%, var(--raised))`;
 }
 
 export function MonthlyReturns({ years, benchmark }: { years: Year[]; benchmark: string | null }) {

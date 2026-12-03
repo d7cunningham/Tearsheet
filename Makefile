@@ -12,7 +12,7 @@ data: ## Download data, e.g. make data TICKERS="SPY AAPL"
 backtest: ## Run a strategy, e.g. make backtest STRATEGY=trend_spy ARGS="--start 2010-01-01"
 	cd backend && uv run $(ENV_FILE) tearsheet backtest ../strategies/$(STRATEGY).py $(ARGS)
 
-validate: ## Check whether a result is likely to be real, e.g. make validate STRATEGY=trend_spy
+validate: ## Print only the robustness checks, e.g. make validate STRATEGY=trend_spy
 	cd backend && uv run $(ENV_FILE) tearsheet validate ../strategies/$(STRATEGY).py $(ARGS)
 
 benchmark: ## Compare speed and results with backtrader (takes a few minutes)

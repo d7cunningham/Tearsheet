@@ -2,10 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
-import type { Assumptions, CashFlowModel, Company, FiscalYear, PeerRow } from "../api";
-import { CompaniesPage } from "./CompaniesPage";
+import type { Assumptions, CashFlowModel, Company, FiscalYear, PeerRow, Rating, Sentiment, Street } from "../api";
 import { CompanyPage } from "./CompanyPage";
 import { shorten } from "./Filings";
+import { ResearchPage } from "./ResearchPage";
+import { ratingWord } from "./Street";
 
 vi.mock("../report/TimeChart", () => ({ TimeChart: (props: { label: string }) => <div>{props.label}</div> }));
 
@@ -89,6 +90,114 @@ const MODEL: CashFlowModel = {
 };
 
 const NOBODY = { people: 0, trades: 0, value: 0, planned_value: 0 };
+
+const RATING: Rating = {
+  reason: null,
+  rating: "Outperform",
+  score: 64.4,
+  held_back: null,
+  target: 236,
+  fair_value: 255,
+  low: 180,
+  high: 300,
+  wide: false,
+  upside: 0.18,
+  expected_return: 0.19,
+  cost_of_equity: 0.1,
+  methods: [
+    { name: "Its own history", detail: "P/E moves from 20x to 25x", weight: 0.54, value: 300 },
+    { name: "Cash flow model", detail: "Base case", weight: 0.46, value: 180 },
+  ],
+  peers: 10,
+  components: [
+    { name: "valuation", label: "Valuation", description: "Return", weight: 0.5, usual_weight: 0.45, score: 68 },
+    { name: "health", label: "Financial health", description: "Debt", weight: 0.5, usual_weight: 0.45, score: 60.8 },
+    { name: "news", label: "News sentiment", description: "Headlines", weight: 0, usual_weight: 0.1, score: null },
+  ],
+  measures: [
+    {
+      name: "debt_change",
+      component: "health",
+      label: "Change in debt to assets",
+      better: "low",
+      format: "points",
+      description: "Against a year earlier",
+      value: -0.053,
+      median: 0.004,
+      percentile: 90,
+    },
+  ],
+  strengths: ["Debt fell by 5.3 points"],
+  weaknesses: [],
+};
+
+const STREET: Street = {
+  fetched: "2026-12-01T10:00:00+00:00",
+  analysts: 20,
+  rating: 1.8,
+  target: 230,
+  target_low: 150,
+  target_high: 300,
+  upside: 0.15,
+  recent_targets: 2,
+  recent_target: 240,
+  eps_revised_from: 8,
+  eps_revised_to: 8.5,
+  counts: [{ months_ago: 0, buy: 12, hold: 7, sell: 1 }],
+  actions: [
+    {
+      day: "2026-11-20",
+      firm: "Example Bank",
+      action: "Upgrade",
+      rating: "Overweight",
+      rating_before: "Neutral",
+      target: 250,
+      target_before: 210,
+    },
+  ],
+  estimates: [
+    {
+      period: "Next year",
+      eps: 8.5,
+      eps_low: null,
+      eps_high: null,
+      eps_growth: 0.1,
+      revenue: 110e9,
+      revenue_growth: 0.1,
+      analysts: 18,
+    },
+  ],
+  surprises: [{ quarter: "2026-09-30", actual: 2.1, estimate: 2, surprise: 0.05 }],
+  next_earnings: "2027-01-28",
+  short_share: 0.02,
+  short_days: 1.5,
+  short_change: -0.1,
+  reddit: { mentions: 12, before: 30, rank: 45 },
+};
+
+const SENTIMENT: Sentiment = {
+  reason: null,
+  score: 61.2,
+  positive: 1,
+  neutral: 0,
+  negative: 0,
+  summary: "Investors like the new product.",
+  positives: [{ text: "Strong orders.", items: [3] }],
+  concerns: [],
+  items: [
+    {
+      number: 3,
+      title: "Orders jump",
+      source: "Wire",
+      day: "2026-11-30",
+      link: "https://news.example/3",
+      stance: "very positive",
+    },
+  ],
+  read: 40,
+  model: "claude-test",
+  created: "2026-12-01T10:00:00+00:00",
+};
 
 const COMPANY: Company = {
   ticker: "AAA",
@@ -181,6 +290,9 @@ const COMPANY: Company = {
       { name: "Inventory", status: "flag", detail: "Inventory changed by +155%." },
     ],
   },
+  rating: RATING,
+  street: STREET,
+  sentiment: SENTIMENT,
 };
 
 const JOB = { id: "j", kind: "company", state: "done", progress: "", result: { ticker: "AAA" }, error: null };
@@ -199,8 +311,8 @@ function open(path: string, company = COMPANY, respond: (url: string, body: unkn
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/companies" element={<CompaniesPage />} />
-        <Route path="/companies/:ticker/:tab?" element={<CompanyPage />} />
+        <Route path="/research" element={<ResearchPage />} />
+        <Route path="/research/:ticker/:tab?" element={<CompanyPage />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -211,22 +323,67 @@ const posted = (fetch: ReturnType<typeof open>, url: string) =>
   fetch.mock.calls.filter(([called, options]) => called === url && options?.body).map(([, o]) => JSON.parse(o?.body as string));
 
 test("creating a report opens it", async () => {
-  const fetch = open("/companies");
+  const fetch = open("/research");
   fireEvent.change(screen.getByLabelText("Ticker"), { target: { value: "aaa" } });
   fireEvent.click(screen.getByRole("button", { name: "Create report" }));
   expect(await screen.findByRole("heading", { name: "Example Inc AAA" })).toBeTruthy();
   expect(posted(fetch, "/api/companies")).toEqual([{ ticker: "AAA" }]);
 });
 
-test("the summary shows the range, warnings and flags", async () => {
-  open("/companies/AAA");
-  expect(await screen.findByText("$100 to $280")).toBeTruthy();
-  for (const text of ["BBB is left out", "−5.0%", "$2.00T"]) expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+test("the report begins with the rating, the target and how the score adds up", async () => {
+  open("/research/AAA");
+  expect(await screen.findByText(/is rated Outperform, with a score of 64 out of 100/)).toBeTruthy();
+  expect(screen.getByText(/target of \$236 is 18% above the price of \$200.00/)).toBeTruthy();
+  expect(screen.getByText(/average target of 20 Wall Street analysts is \$230/)).toBeTruthy();
+  const added = screen.getByText("Adds").closest("table") as HTMLTableElement;
+  expect([...added.rows].map((row) => row.cells[3]?.textContent)).toEqual(["Adds", "34.0", "30.4", "–", "64.4"]);
+  expect(screen.getByText(/News sentiment couldn't be scored/)).toBeTruthy();
+  expect(screen.getByText("Investors like the new product.")).toBeTruthy();
+  for (const text of ["$100 to $280", "BBB is left out", "−5.0%", "Debt fell by 5.3 points", "No measure stands out."]) {
+    expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+  }
   expect(screen.getByText(/Flagged: inventory/)).toBeTruthy();
+  expect(screen.getByText(/isn't investment advice/)).toBeTruthy();
+});
+
+test("a company that can't be rated says why", async () => {
+  open("/research/AAA", { ...COMPANY, rating: { reason: "It has no target." }, sentiment: { reason: "Off." }, street: null });
+  expect(await screen.findByText("It has no target.")).toBeTruthy();
+  expect(screen.getByText("Off.")).toBeTruthy();
+  expect(screen.queryByText("12-month target")).toBeNull();
+});
+
+test("the valuation tab explains the target", async () => {
+  open("/research/AAA/valuation", { ...COMPANY, rating: { ...RATING, wide: true } });
+  const table = (await screen.findByText("Fair value")).closest("table") as HTMLTableElement;
+  expect([...table.rows].map((row) => row.cells[2]?.textContent)).toEqual(["In 12 months", "$300", "$180", "$255", "$236"]);
+  expect(screen.getByText(/The estimates are far apart here/)).toBeTruthy();
+});
+
+test("the street tab shows analysts and the labelled headlines", async () => {
+  open("/research/AAA/street");
+  expect(await screen.findByText("Upgrade from Neutral")).toBeTruthy();
+  for (const text of ["$230.00", "from $210", "$8.50", "Reddit mentions in the last day"]) expect(screen.getByText(text)).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Orders jump" });
+  expect(link.getAttribute("href")).toBe("https://news.example/3");
+  expect(within(link.closest("tr") as HTMLElement).getByText("Very positive")).toBeTruthy();
+  expect(screen.getByText("[3]")).toBeTruthy();
+  expect(screen.getByText(/claude-test read 40 headlines/)).toBeTruthy();
+});
+
+test("the street tab copes with a company that nobody covers", async () => {
+  const nobody: Street = { ...STREET, analysts: 0, target: null, counts: [], actions: [], estimates: [], surprises: [], reddit: null };
+  open("/research/AAA/street", { ...COMPANY, street: nobody, sentiment: { reason: "No recent headlines were found." } });
+  expect(await screen.findByText(/lists no analysts/)).toBeTruthy();
+  expect(screen.getByText("No recent headlines were found.")).toBeTruthy();
+});
+
+test("average ratings are put into words", () => {
+  expect([1, 1.8, 2.6, 4, 5].map(ratingWord)).toEqual(["Strong buy", "Buy", "Hold", "Sell", "Strong sell"]);
 });
 
 test("changing an assumption asks for a new value, and it can be kept", async () => {
-  const fetch = open("/companies/AAA/valuation", COMPANY, (url, body) => {
+  const fetch = open("/research/AAA/valuation", COMPANY, (url, body) => {
     if (url.endsWith("/valuation")) return { ...MODEL, result: { ...MODEL.result, per_share: 321 } };
     if (url.endsWith("/notes")) return { ...(body as object), updated: "2026-12-02T10:00:00+00:00" };
   });
@@ -244,7 +401,7 @@ test("changing an assumption asks for a new value, and it can be kept", async ()
 });
 
 test("impossible assumptions are explained and can't be kept", async () => {
-  open("/companies/AAA/valuation", COMPANY, (url) =>
+  open("/research/AAA/valuation", COMPANY, (url) =>
     url.endsWith("/valuation") ? Response.json({ detail: "The discount rate must be higher" }, { status: 400 }) : undefined,
   );
   fireEvent.change(await screen.findByLabelText(/Discount rate/), { target: { value: "1" } });
@@ -255,7 +412,7 @@ test("impossible assumptions are explained and can't be kept", async () => {
 });
 
 test("other companies can be compared", async () => {
-  const fetch = open("/companies/AAA/valuation");
+  const fetch = open("/research/AAA/valuation");
   fireEvent.click(await screen.findByRole("button", { name: "Change companies" }));
   const field = screen.getByLabelText("Tickers, up to 15");
   expect((field as HTMLInputElement).value).toBe("CCC");
@@ -267,19 +424,19 @@ test("other companies can be compared", async () => {
 });
 
 test("a bank has a reason instead of a model", async () => {
-  open("/companies/AAA/valuation", { ...COMPANY, valuation: { reason: "Not used for banks." } });
+  open("/research/AAA/valuation", { ...COMPANY, valuation: { reason: "Not used for banks." } });
   expect(await screen.findByText("Not used for banks.")).toBeTruthy();
   expect(screen.queryByLabelText(/Revenue growth/)).toBeNull();
 });
 
-test("the business tab has every part of revenue", async () => {
-  open("/companies/AAA/business");
+test("the financials tab has every part of revenue", async () => {
+  open("/research/AAA/financials");
   const row = (await screen.findByText("Europe")).closest("tr") as HTMLElement;
   for (const text of ["$20.0B", "$25.0B", "+25.0%", "25%"]) expect(within(row).getByText(text)).toBeTruthy();
 });
 
 test("the filings tab marks words that changed and shows more on request", async () => {
-  open("/companies/AAA/filings");
+  open("/research/AAA/filings");
   expect((await screen.findByText("Europe")).tagName).toBe("DEL");
   expect(screen.getByText("Asia").tagName).toBe("INS");
   expect(screen.queryByText("five")).toBeNull();
@@ -303,7 +460,7 @@ test("a missing earlier report isn't shown as a purchase", async () => {
     buyers: [],
     sellers: [{ ...holding, manager: "Seller", shares: 0, before: 3e6, change: -3e6 }],
   };
-  open("/companies/AAA/filings", { ...COMPANY, filings: { ...COMPANY.filings, ownership } });
+  open("/research/AAA/filings", { ...COMPANY, filings: { ...COMPANY.filings, ownership } });
   const cell = async (name: string) => (await screen.findByText(name)).closest("tr")?.cells[2]?.textContent;
   expect(await cell("Late")).toBe("No earlier report");
   expect(await cell("Steady")).toBe("0");
@@ -311,12 +468,12 @@ test("a missing earlier report isn't shown as a purchase", async () => {
 });
 
 test("a thesis is saved, and isn't lost by looking at another tab", async () => {
-  const fetch = open("/companies/AAA/thesis", COMPANY, (url, body) =>
+  const fetch = open("/research/AAA/notes", COMPANY, (url, body) =>
     url.endsWith("/notes") ? { ...(body as object), updated: "2026-12-02T10:00:00+00:00" } : undefined,
   );
   fireEvent.change(await screen.findByLabelText("Thesis"), { target: { value: "Too cheap" } });
-  fireEvent.click(screen.getByRole("link", { name: "Business" }));
-  fireEvent.click(screen.getByRole("link", { name: "Thesis" }));
+  fireEvent.click(screen.getByRole("link", { name: "Financials" }));
+  fireEvent.click(screen.getByRole("link", { name: "Notes" }));
   expect((screen.getByLabelText("Thesis") as HTMLTextAreaElement).value).toBe("Too cheap");
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Saved 2 Dec 2026")).toBeTruthy();
@@ -328,4 +485,32 @@ test("long unchanged text is shortened around the changes", () => {
   expect(shorten(text, false, false)).toMatch(/^w0 .* w17 … w82 .* w99$/);
   expect(shorten(text, true, false)).toMatch(/^… w82 /);
   expect(shorten("a short text", false, false)).toBe("a short text");
+});
+
+test("the financials tab compares with similar companies", async () => {
+  open("/research/AAA/financials");
+  const row = (await screen.findByText("−5.3 pts")).closest("tr") as HTMLTableRowElement;
+  expect([...row.cells].slice(1).map((cell) => cell.textContent)).toEqual(["−5.3 pts", "0.4 pts", "90"]);
+});
+
+test.each(["", "/street"])("a report from before the rating offers to refresh at %s", async (tab) => {
+  const fetch = open(`/research/AAA${tab}`, { ...COMPANY, rating: null, street: null, sentiment: null });
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh the report" }));
+  await waitFor(() => expect(posted(fetch, "/api/companies")).toEqual([{ ticker: "AAA" }]));
+});
+
+test("a company without a report can get one from its own address", async () => {
+  let built = false;
+  open("/research/AAA", COMPANY, (url, body) => {
+    if (url === "/api/companies" && body) built = true;
+    if (url === "/api/companies/AAA" && !built) return new Response(null, { status: 404 });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Create report" }));
+  expect(await screen.findByText(/is rated Outperform/)).toBeTruthy();
+});
+
+test("the value chart has Wall Street's targets and the company's own history", async () => {
+  open("/research/AAA");
+  expect((await screen.findByText("Wall Street targets")).parentElement?.textContent).toContain("$150 to $300");
+  expect(screen.getByText("Its own history").closest(".ranges-row")?.textContent).toContain("$300");
 });

@@ -114,12 +114,18 @@ def summary(report: dict[str, Any]) -> dict[str, Any]:
     """Return the few values shown in the list of reports."""
     keys = ("name", "created", "start", "end")
     metrics = report["metrics"]
+    checks, later = report.get("robustness"), report.get("out_of_sample")
+    walk = checks.get("walk_forward") if checks else None
+    deflated = checks.get("deflated") if checks else None
     return {key: report[key] for key in keys} | {
         "total_return": metrics["total_return"],
         "annual_return": metrics["annual_return"],
         "sharpe": metrics["sharpe"],
         "max_drawdown": metrics["max_drawdown"]["depth"],
         "version": report.get("version"),
+        "walk_forward_sharpe": walk["metrics"]["sharpe"] if walk else None,
+        "deflated_probability": deflated["probability"] if deflated else None,
+        "out_of_sample_sharpe": later["metrics"]["sharpe"] if later else None,
     }
 
 

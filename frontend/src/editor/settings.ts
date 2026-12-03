@@ -47,29 +47,20 @@ export function rememberForm(form: RunForm) {
 
 const number = (text: string) => (text.trim() === "" ? Number.NaN : Number(text));
 
-/** The walk-forward periods in months. */
-export function walkMonths(form: RunForm) {
-  const months = (years: string) => Math.round(number(years) * 12);
-  return { train_months: months(form.trainYears), test_months: months(form.testYears) };
-}
+const months = (years: string) => Math.round(number(years) * 12);
 
 /** Converts the form to a request, or explains what is wrong with it. */
-export function toRequest(
-  form: RunForm,
-  kind: "backtest" | "validation",
-  source: string,
-): RunRequest | string {
+export function toRequest(form: RunForm, source: string): RunRequest | string {
   const [cash, spread, slippage, leverage] = [form.cash, form.spread, form.slippage, form.leverage].map(number);
-  const walk = walkMonths(form);
+  const walk = { train_months: months(form.trainYears), test_months: months(form.testYears) };
   if (!(cash! > 0)) return "Starting cash must be more than zero.";
   if (!(spread! >= 0) || !(slippage! >= 0)) return "Spread and slippage must be zero or more.";
   if (!(leverage! > 0)) return "Maximum leverage must be more than zero.";
   if (form.start && form.end && form.start > form.end) return "The start date is after the end date.";
-  if (kind === "validation" && !Object.values(walk).every((months) => months >= 1 && months <= 120)) {
+  if (!Object.values(walk).every((months) => months >= 1 && months <= 120)) {
     return "Training and trading periods must be between a month and 10 years.";
   }
   return {
-    kind,
     source,
     start: form.start || null,
     end: form.end || null,
@@ -80,6 +71,6 @@ export function toRequest(
       max_leverage: leverage,
       costs: { spread_bps: spread, slippage_bps: slippage },
     },
-    ...(kind === "validation" && walk),
+    ...walk,
   };
 }

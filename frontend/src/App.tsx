@@ -1,83 +1,69 @@
-import { lazy, Suspense } from "react";
-import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
+import { type FormEvent, lazy, Suspense, useState } from "react";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 
-import { CompaniesPage } from "./companies/CompaniesPage";
+import { BacktesterPage } from "./backtester/BacktesterPage";
 import { CompanyPage } from "./companies/CompanyPage";
+import { ResearchPage } from "./companies/ResearchPage";
 import { DataPage } from "./DataPage";
-import { StrategiesPage } from "./editor/StrategiesPage";
-import { ForwardPage } from "./live/ForwardPage";
+import { HomePage } from "./HomePage";
 import { ForwardTestPage } from "./live/ForwardTestPage";
-import { PortfolioPage } from "./live/PortfolioPage";
-import { PortfoliosPage } from "./live/PortfoliosPage";
 import { ReportPage } from "./report/ReportPage";
-import { ResultsPage } from "./results/ResultsPage";
 import { type HealthState, useHealth } from "./useHealth";
-import { ValidationPage } from "./validation/ValidationPage";
 
 // The code editor is large, so it is only loaded when needed.
 const EditorPage = lazy(() => import("./editor/EditorPage"));
 
-interface Feature {
-  name: string;
-  summary: string;
-  phase: number;
-  /** Where the feature lives, once it exists. */
-  path?: string;
-  /** Other addresses that belong to it. */
-  also?: string[];
-}
-
-const QUANT: Feature[] = [
-  { name: "Strategies", summary: "Write and run them in Python", phase: 5, path: "/strategies" },
-  {
-    name: "Results",
-    summary: "Backtests, validations and holdout tests",
-    phase: 6,
-    path: "/results",
-    also: ["/backtests/", "/validation/"],
-  },
-  { name: "Forward tests", summary: "Frozen code, append-only signal log", phase: 7, path: "/forward" },
-  { name: "Paper portfolios", summary: "Your own trades, marked to market daily", phase: 7, path: "/portfolios" },
-  { name: "Data", summary: "Download prices and SEC financials", phase: 5, path: "/data" },
+/** The two main parts, with the addresses that belong to each. */
+const PARTS = [
+  { name: "Backtester", path: "/backtester", also: ["/backtests/", "/strategies/", "/forward/"] },
+  { name: "Research", path: "/research", also: [] },
 ];
 
-const RESEARCH: Feature[] = [
-  {
-    name: "Company reports",
-    summary: "Valuation, business, filings and your thesis",
-    phase: 8,
-    path: "/companies",
-  },
-  { name: "Investibility score", summary: "Sector percentiles, every weight shown", phase: 11 },
-  { name: "Sectors", summary: "Score distribution and ranked names", phase: 12 },
-];
+/** Pages that existed before, and what replaced them. */
+const MOVED: Record<string, string> = {
+  strategies: "/backtester",
+  backtests: "/backtester",
+  results: "/backtester",
+  validation: "/backtester",
+  forward: "/backtester",
+  "portfolios/*": "/backtester",
+  "validation/*": "/backtester",
+  companies: "/research",
+  "score/*": "/research",
+};
 
 export function App() {
   const health = useHealth();
+  const { pathname } = useLocation();
+  const isOpen = (paths: string[]) => (paths.some((path) => pathname.startsWith(path)) ? "page" : undefined);
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
+    <>
+      <header className="topbar">
+        <Link className="brand" to="/">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 17l6-7 4 4 8-9" />
           </svg>
           Tearsheet
-        </div>
+        </Link>
         <nav aria-label="Main">
-          <NavLink className="nav-item" to="/" end>
-            Overview
-          </NavLink>
-          <NavGroup title="Quant" features={QUANT} />
-          <NavGroup title="Research" features={RESEARCH} />
+          {PARTS.map((part) => (
+            <Link key={part.name} to={part.path} aria-current={isOpen([part.path, ...part.also])}>
+              {part.name}
+            </Link>
+          ))}
         </nav>
+        <GoToCompany />
+        <Link to="/data" aria-current={isOpen(["/data"])}>
+          Data
+        </Link>
         <Status state={health} />
-      </aside>
+      </header>
 
       <main>
         <Routes>
-          <Route index element={<Overview />} />
-          <Route path="strategies" element={<StrategiesPage />} />
+          <Route index element={<HomePage />} />
+          <Route path="backtester" element={<BacktesterPage />} />
           <Route
             path="strategies/:name"
             element={
@@ -86,97 +72,58 @@ export function App() {
               </Suspense>
             }
           />
-          <Route path="validation/:id" element={<ValidationPage />} />
-          <Route path="forward" element={<ForwardPage />} />
+          <Route path="backtests/:id/:tab?" element={<ReportPage />} />
           <Route path="forward/:id" element={<ForwardTestPage />} />
-          <Route path="portfolios" element={<PortfoliosPage />} />
-          <Route path="portfolios/:id" element={<PortfolioPage />} />
-          <Route path="companies" element={<CompaniesPage />} />
-          <Route path="companies/:ticker/:tab?" element={<CompanyPage />} />
+          <Route path="research" element={<ResearchPage />} />
+          <Route path="research/:ticker/:tab?" element={<CompanyPage />} />
           <Route path="data" element={<DataPage />} />
-          <Route path="results" element={<ResultsPage />} />
-          {/* These had their own pages before. */}
-          <Route path="backtests" element={<Navigate to="/results" replace />} />
-          <Route path="validation" element={<Navigate to="/results" replace />} />
-          <Route path="backtests/:id" element={<ReportPage />} />
+          {Object.entries(MOVED).map(([path, to]) => (
+            <Route key={path} path={path} element={<Navigate to={to} replace />} />
+          ))}
+          <Route path="companies/:ticker/:tab?" element={<MovedCompany />} />
           <Route path="*" element={<h1>Page not found</h1>} />
         </Routes>
       </main>
-    </div>
-  );
-}
-
-function Overview() {
-  return (
-    <>
-      <h1>Test the strategy. Research the stock.</h1>
-      <p className="lede">
-        A backtesting engine and an equity research desk that share the same point-in-time data.
-      </p>
-      <div className="columns">
-        <FeatureList title="Quant" features={QUANT} />
-        <FeatureList title="Research" features={RESEARCH} />
-      </div>
     </>
   );
 }
 
-function NavGroup({ title, features }: { title: string; features: Feature[] }) {
-  const { pathname } = useLocation();
-  return (
-    <div className="nav-group">
-      <div className="nav-title">{title}</div>
-      {features.map((feature) =>
-        feature.path ? (
-          <Link
-            key={feature.name}
-            className="nav-item"
-            to={feature.path}
-            aria-current={
-              [feature.path, ...(feature.also ?? [])].some((path) => pathname.startsWith(path)) ? "page" : undefined
-            }
-          >
-            {feature.name}
-          </Link>
-        ) : (
-          <span key={feature.name} className="nav-item" aria-disabled="true">
-            {feature.name}
-          </span>
-        ),
-      )}
-    </div>
-  );
+function MovedCompany() {
+  const { ticker = "" } = useParams();
+  return <Navigate to={`/research/${ticker}`} replace />;
 }
 
-function FeatureList({ title, features }: { title: string; features: Feature[] }) {
+/** Opens the report on a company from anywhere. Its page offers to create one that doesn't exist. */
+function GoToCompany() {
+  const navigate = useNavigate();
+  const [ticker, setTicker] = useState("");
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!ticker.trim()) return;
+    navigate(`/research/${encodeURIComponent(ticker.trim())}`);
+    setTicker("");
+  }
+
   return (
-    <section>
-      <h2>{title}</h2>
-      <ul className="features">
-        {features.map((feature) => (
-          <li key={feature.name}>
-            <div>
-              <div className="feature-name">{feature.name}</div>
-              <div className="feature-summary">{feature.summary}</div>
-            </div>
-            {feature.path ? (
-              <Link to={feature.path}>Open</Link>
-            ) : (
-              <span className="phase">Phase {feature.phase}</span>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <form className="search" role="search" onSubmit={submit}>
+      <input
+        aria-label="Open the report on a ticker"
+        value={ticker}
+        onChange={(event) => setTicker(event.target.value.toUpperCase())}
+        placeholder="Search a ticker"
+        autoComplete="off"
+      />
+    </form>
   );
 }
 
 function Status({ state }: { state: HealthState }) {
   const { tone, label } = describe(state);
   return (
-    <div className="status" role="status">
+    <div className="status" role="status" title={label}>
       <span className={`dot ${tone}`} aria-hidden="true" />
-      {label}
+      <span>{label}</span>
     </div>
   );
 }
@@ -189,7 +136,7 @@ function describe(state: HealthState): { tone: string; label: string } {
       return { tone: "bad", label: "Backend offline" };
     case "online":
       return state.health.status === "ok"
-        ? { tone: "good", label: `Connected, v${state.health.version}` }
+        ? { tone: "good", label: "Connected" }
         : { tone: "warn", label: "Storage not writable" };
   }
 }

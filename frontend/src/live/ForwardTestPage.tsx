@@ -13,7 +13,8 @@ import {
 } from "../api";
 import { DeleteButton } from "../DeleteButton";
 import { day, decimal, dollars, percent, signedPercent } from "../format";
-import { Fact, ReportBody } from "../report/ReportPage";
+import { Fact } from "../parts";
+import { ReportBody } from "../report/Performance";
 import { type Line, TimeChart } from "../report/TimeChart";
 import { useLoad } from "../useLoad";
 
@@ -29,7 +30,7 @@ export function ForwardTestPage() {
       <>
         <h1>{isNotFound(state.error) ? "Forward test not found" : "Can't load this test"}</h1>
         <p className="lede">
-          <Link to="/forward">All forward tests</Link>
+          <Link to="/backtester">All forward tests</Link>
         </p>
       </>
     );
@@ -39,7 +40,7 @@ export function ForwardTestPage() {
     <DeleteButton
       name={`forward test ${test.name ?? id}`}
       onDelete={() => deleteForwardTest(id)}
-      onDeleted={() => navigate("/forward")}
+      onDeleted={() => navigate("/backtester")}
     />
   );
   if (!isIntact(test)) {
@@ -55,13 +56,13 @@ export function ForwardTestPage() {
   }
   return (
     <article className="report">
-      <header>
+      <header className="quote">
         <p className="crumb">
-          <Link to="/forward">Forward tests</Link>
+          <Link to="/backtester">Backtester</Link>
         </p>
         <h1>{test.name}</h1>
         <p className="quiet">
-          {test.status === "running" ? "Running" : "Stopped"}, from {day(test.first_day)}
+          Forward test, {test.status === "running" ? "running" : "stopped"}, from {day(test.first_day)}
           {test.last_day && ` to ${day(test.last_day)}`}
         </p>
         <p className="hero">{dollars(test.equity)}</p>

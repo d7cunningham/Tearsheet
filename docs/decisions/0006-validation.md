@@ -1,6 +1,7 @@
 # 6. Validation
 
-Status: accepted, 2026-12-02
+Status: accepted, 2026-12-02. Updated 2026-12-03: these checks are now part of every backtest, and the
+holdout is the Out-of-sample tab of its report.
 
 ## Decisions
 
@@ -31,11 +32,10 @@ comments don't add one, and repeating a run doesn't either. Deleting a report do
 versions, or hiding the failures would make the survivor look better. The formula is tested against the worked
 example in Bailey and Lopez de Prado (2014).
 
-**Results are linked by logic and settings, not by file.** A backtest counts as validated only if a
-validation ran the same logic, default parameters and settings. Dates and the grid are left out,
-because they decide how a strategy is tested rather than what it is. Backtesting and validating stay
-separate actions: validating after every edit would turn the checks into another thing to tune
-against.
+**Every backtest runs the checks.** They were a separate action at first, so that nobody would tune
+against them. In practice that made two kinds of report about one strategy, and a backtest
+without checks is the more misleading one. The count of versions tried still grows with every edit, which is
+the protection against tuning. The holdout stays a deliberate step.
 
 ## Known limitations
 

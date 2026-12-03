@@ -19,7 +19,6 @@ from tearsheet.engine.errors import CancelledError, EngineError
 from tearsheet.engine.runner import Limits
 from tearsheet.forward import ForwardTests
 from tearsheet.ledger import TamperedError
-from tearsheet.portfolios import Portfolios
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +37,8 @@ def latest_session(now: datetime) -> date:
 
 
 def needed_tickers(space: Workspace) -> list[str]:
-    """Return every ticker that a running forward test or a portfolio depends on."""
-    tests = [ticker for test in ForwardTests(space).active_tests() for ticker in test.tickers]
-    held = [ticker for p in Portfolios(space.storage).all() for ticker in p.tickers]
-    return sorted({*tests, *held})
+    """Return every ticker that a running forward test depends on."""
+    return sorted({t for test in ForwardTests(space).active_tests() for t in test.tickers})
 
 
 def is_behind(space: Workspace, now: datetime) -> bool:

@@ -2,9 +2,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
-import type { ForwardTest, PaperPortfolio } from "../api";
+import type { ForwardTest } from "../api";
 import { ForwardTestPage } from "./ForwardTestPage";
-import { PortfolioPage } from "./PortfolioPage";
 
 afterEach(() => {
   cleanup();
@@ -46,24 +45,6 @@ const TEST: ForwardTest = {
   ],
 };
 
-const PORTFOLIO: PaperPortfolio = {
-  id: "p",
-  name: "Picks",
-  created: "2026-12-01T10:00:00+00:00",
-  as_of: "2026-12-01",
-  equity: 1000,
-  total_return: 0,
-  positions: 0,
-  initial_cash: 1000,
-  benchmark: "SPY",
-  cash: 1000,
-  holdings: [],
-  trades: [],
-  report: null,
-};
-
-const job = (state: string) => ({ id: "j", kind: "download", state, progress: "", result: {}, error: null });
-
 function open(path: string, respond: (url: string, options?: RequestInit) => Response) {
   const fetch = vi.fn(async (url: string, options?: RequestInit) => respond(url, options));
   vi.stubGlobal("fetch", fetch);
@@ -71,7 +52,6 @@ function open(path: string, respond: (url: string, options?: RequestInit) => Res
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/forward/:id" element={<ForwardTestPage />} />
-        <Route path="/portfolios/:id" element={<PortfolioPage />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -97,34 +77,4 @@ test("an altered record is not shown as a result", async () => {
   open("/forward/t", () => Response.json({ id: "t", status: "altered", problem: "Entry 3 was changed" }));
   expect(await screen.findByRole("heading", { name: "Record altered" })).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toContain("Entry 3 was changed");
-});
-
-test("trading a new ticker downloads it first", async () => {
-  let downloaded = false;
-  const fetch = open("/portfolios/p", (url, options) => {
-    if (url === "/api/data") {
-      downloaded = true;
-      return Response.json(job("done"));
-    }
-    if (options?.method === "POST") {
-      if (!downloaded) return Response.json({ detail: "No cached prices" }, { status: 424 });
-      const trade = { id: "1", ticker: "NVDA", shares: -2, entered: "", backdated: false, filled: null, price: null, part: 1 };
-      return Response.json({ ...PORTFOLIO, trades: [trade] });
-    }
-    return Response.json(PORTFOLIO);
-  });
-  fireEvent.click((await screen.findAllByRole("button", { name: "Sell" }))[0] as HTMLElement);
-  fireEvent.change(screen.getByLabelText("Ticker"), { target: { value: "nvda" } });
-  fireEvent.change(screen.getByLabelText("Shares"), { target: { value: "2" } });
-  fireEvent.submit(screen.getByLabelText("Ticker").closest("form") as HTMLFormElement);
-  expect(await screen.findByText("Sell 2 NVDA")).toBeTruthy();
-  expect(screen.getByText("At the next open")).toBeTruthy();
-  const body = fetch.mock.calls.at(-1)?.[1]?.body as string;
-  expect(JSON.parse(body)).toEqual({ ticker: "NVDA", shares: -2, day: null });
-});
-
-test("an order cut short by the available cash says so", async () => {
-  const trade = { id: "1", ticker: "NVDA", shares: 99, entered: "", backdated: false, filled: "2024-01-12", price: 110 };
-  open("/portfolios/p", () => Response.json({ ...PORTFOLIO, trades: [{ ...trade, part: 0.918 }] }));
-  expect(await screen.findByText("(92% filled, cash ran out)")).toBeTruthy();
 });
