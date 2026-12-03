@@ -16,6 +16,8 @@ afterEach(() => {
 });
 
 const BASE: Assumptions = {
+  first_growth: 0.1,
+  second_growth: 0.09,
   growth: 0.077,
   terminal_growth: 0.025,
   margin: 0.3,
@@ -24,6 +26,7 @@ const BASE: Assumptions = {
   capex: 0.02,
   depreciation: 0.02,
   working_capital: -0.05,
+  exit_multiple: 14,
 };
 
 const YEAR: FiscalYear = {
@@ -71,10 +74,14 @@ const MODEL: CashFlowModel = {
     wacc: 0.0984,
   },
   start: { revenue: 100e9, margin: 0.3, net_claims: -10e9, shares: 1e9 },
+  sources: { growth: true, multiple: 18 },
   assumptions: BASE,
   result: {
     years: [],
     terminal_value: 90e9,
+    by_growth: 80e9,
+    by_multiple: 100e9,
+    implied_multiple: 11,
     enterprise_value: 160e9,
     equity_value: 170e9,
     per_share: 170,
@@ -105,7 +112,7 @@ const RATING: Rating = {
   expected_return: 0.19,
   cost_of_equity: 0.1,
   methods: [
-    { name: "Its own history", detail: "P/E moves from 20x to 25x", weight: 0.54, value: 300 },
+    { name: "Its usual 5-year P/E", detail: "P/E moves from 20x to 25x", weight: 0.54, value: 300 },
     { name: "Cash flow model", detail: "Base case", weight: 0.46, value: 180 },
   ],
   peers: 10,
@@ -293,6 +300,7 @@ const COMPANY: Company = {
   rating: RATING,
   street: STREET,
   sentiment: SENTIMENT,
+  explanation: { reason: null, rating: ["Growth helps.", "Debt is low."], valuation: [] },
 };
 
 const JOB = { id: "j", kind: "company", state: "done", progress: "", result: { ticker: "AAA" }, error: null };
@@ -369,7 +377,7 @@ test("a company that can't be rated says why", async () => {
 test("the valuation tab explains the target", async () => {
   open("/research/AAA/valuation", { ...COMPANY, rating: { ...RATING, wide: true } });
   const table = (await screen.findByText("Fair value")).closest("table") as HTMLTableElement;
-  expect([...table.rows].map((row) => row.cells[2]?.textContent)).toEqual(["In 12 months", "$300", "$180", "$255", "$236"]);
+  expect([...table.rows].map((row) => row.cells[2]?.textContent)).toEqual(["In 12 months", "$300", "$180", "$255", "$218", "$236"]);
   expect(screen.getByText(/The estimates are far apart here/)).toBeTruthy();
 });
 
@@ -402,15 +410,22 @@ test("changing an assumption asks for a new value, and it can be kept", async ()
   });
   expect(await screen.findByText("$170.00")).toBeTruthy();
   expect(screen.getByText("Plus net cash")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText(/Revenue growth/), { target: { value: "12.5" } });
+  fireEvent.change(screen.getByLabelText(/Growth, years 3 to 5/), { target: { value: "12.5" } });
+  fireEvent.change(screen.getByLabelText(/Exit multiple, ×/), { target: { value: "15" } });
   expect(await screen.findByText("$321.00")).toBeTruthy();
-  expect(posted(fetch, "/api/companies/AAA/valuation")).toEqual([{ ...BASE, growth: 0.125 }]);
+  expect(posted(fetch, "/api/companies/AAA/valuation")).toEqual([{ ...BASE, growth: 0.125, exit_multiple: 15 }]);
 
   fireEvent.click(screen.getByRole("button", { name: "Save as my case" }));
   expect(await screen.findByRole("button", { name: "Saved as my case" })).toBeTruthy();
   expect(posted(fetch, "/api/companies/AAA/notes")[0].assumptions.growth).toBe(0.125);
   fireEvent.click(screen.getByRole("button", { name: "Base" }));
   expect(await screen.findByText("$170.00")).toBeTruthy();
+});
+
+test("the report can be exported", async () => {
+  open("/research/AAA");
+  const link = await screen.findByRole("link", { name: "Export to Excel" });
+  expect(link.getAttribute("href")).toBe("/api/companies/AAA/workbook");
 });
 
 test("impossible assumptions are explained and can't be kept", async () => {
@@ -439,7 +454,7 @@ test("other companies can be compared", async () => {
 test("a bank has a reason instead of a model", async () => {
   open("/research/AAA/valuation", { ...COMPANY, valuation: { reason: "Not used for banks." } });
   expect(await screen.findByText("Not used for banks.")).toBeTruthy();
-  expect(screen.queryByLabelText(/Revenue growth/)).toBeNull();
+  expect(screen.queryByLabelText(/Growth/)).toBeNull();
 });
 
 test("the financials tab has every part of revenue", async () => {
@@ -522,8 +537,29 @@ test("a company without a report can get one from its own address", async () => 
   expect(await screen.findByText(/is rated Outperform/)).toBeTruthy();
 });
 
-test("the value chart has Wall Street's targets and the company's own history", async () => {
+test("a cash flow value below zero isn't an estimate of the share's value", async () => {
+  const scenarios = MODEL.scenarios.map((one) => ({ ...one, per_share: -one.per_share }));
+  open("/research/AAA/valuation", {
+    ...COMPANY,
+    valuation: { ...MODEL, scenarios, result: { ...MODEL.result, per_share: -170 } },
+  });
+  expect(await screen.findByText(/never earns enough/)).toBeTruthy();
+  expect(screen.queryByText("Bear, base and bull case")).toBeNull();
+});
+
+test("the written reasons are shown", async () => {
+  open("/research/AAA");
+  expect(await screen.findByText("Growth helps. Debt is low.")).toBeTruthy();
+  expect(screen.queryByText("Reasons for the price target")).toBeNull();
+});
+
+test("a failure to write the reasons is mentioned", async () => {
+  open("/research/AAA", { ...COMPANY, explanation: { reason: "The limit was reached." } });
+  expect(await screen.findByText(/no written reasons. The limit was reached./)).toBeTruthy();
+});
+
+test("the value chart has Wall Street's targets and the company's usual multiple", async () => {
   open("/research/AAA");
   expect((await screen.findByText("Wall Street targets")).parentElement?.textContent).toContain("$150 to $300");
-  expect(screen.getByText("Its own history").closest(".ranges-row")?.textContent).toContain("$300");
+  expect(screen.getByText("Its usual 5-year P/E").closest(".ranges-row")?.textContent).toContain("$300");
 });

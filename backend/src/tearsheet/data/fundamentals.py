@@ -20,6 +20,7 @@ from tearsheet.data.concepts import (
     CONCEPTS,
     COVER_PAGE_SHARES,
     DILUTED_SHARES,
+    SALES_WITH_TAXES,
     SHARE_TAGS,
     Concept,
 )
@@ -33,6 +34,7 @@ MAX_AGE = timedelta(days=460)
 _TOLERANCE = 10
 _YEAR = range(350, 381)
 _SAME_PERIOD = 20
+_LEAST_OF_TOTAL = 0.5
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,29 @@ class Fundamentals:
             self._facts.setdefault(tag, []).append(fact)
         for series in self._facts.values():
             series.sort(key=lambda fact: (fact.filed, fact.end))
+        self._drop_partial_sales()
+
+    def _drop_partial_sales(self) -> None:
+        """Forget revenue that can only be part of the total.
+
+        Some companies also file the sales of a joint venture or a division under the general tag,
+        as General Mills did. It shows because the same report has far more for the same period
+        under another tag.
+        """
+        tags = [tag for tag in CONCEPTS["revenue"].tags if tag != SALES_WITH_TAXES]
+        most: dict[tuple[date | None, date, date], float] = {}
+        for tag in tags:
+            for fact in self._facts.get(tag, []):
+                key = (fact.start, fact.end, fact.filed)
+                most[key] = max(fact.value, most.get(key, fact.value))
+        for tag in tags:
+            if tag in self._facts:
+                self._facts[tag] = [
+                    fact
+                    for fact in self._facts[tag]
+                    if fact.value >= _LEAST_OF_TOTAL * most[fact.start, fact.end, fact.filed]
+                    or fact.value == most[fact.start, fact.end, fact.filed]
+                ]
 
     def latest(self, item: str, as_of: date) -> Value | None:
         """Return the current value of `item`.

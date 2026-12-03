@@ -46,6 +46,7 @@ export function Report({ company, rebuild, busy }: TabProps) {
                 says less than usual.
               </p>
             )}
+            <Reasons explanation={company.explanation} />
             <Points title="Strengths" items={rating.strengths} />
             <Points title="Weaknesses" items={rating.weaknesses} />
           </section>
@@ -128,6 +129,30 @@ export function Report({ company, rebuild, busy }: TabProps) {
         </section>
       </div>
       <Warnings items={company.warnings} />
+    </>
+  );
+}
+
+/** Why the rating and the target are what they are, in the words of a model. */
+function Reasons({ explanation }: { explanation: Company["explanation"] }) {
+  if (!explanation) return null;
+  if (explanation.reason !== null) return <p className="note">There are no written reasons. {explanation.reason}</p>;
+  const { rating, valuation } = explanation;
+  return (
+    <>
+      {rating.length > 0 && (
+        <>
+          <h3>Reasons for the rating</h3>
+          <p className="finding">{rating.join(" ")}</p>
+        </>
+      )}
+      {valuation.length > 0 && (
+        <>
+          <h3>Reasons for the price target</h3>
+          <p className="finding">{valuation.join(" ")}</p>
+        </>
+      )}
+      <p className="note">Written by AI from the figures in this report, and checked against them.</p>
     </>
   );
 }

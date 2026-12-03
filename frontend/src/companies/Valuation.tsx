@@ -16,15 +16,21 @@ import type { TabProps } from "./CompanyPage";
 import { ValueRanges } from "./ValueRanges";
 
 const FIELDS: [keyof Assumptions, string, string][] = [
-  ["growth", "Revenue growth", "A year, for five years. Then it fades."],
+  ["first_growth", "Growth, year 1", "From analysts, if they cover it"],
+  ["second_growth", "Growth, year 2", "From analysts, if they cover it"],
+  ["growth", "Growth, years 3 to 5", "A year. Then it fades."],
+  ["terminal_growth", "Long-run growth", "After year ten"],
   ["margin", "Operating margin", "Reached in year five"],
   ["wacc", "Discount rate", "What investors require"],
-  ["terminal_growth", "Long-run growth", "After year ten"],
+  ["exit_multiple", "Exit multiple", "EV/EBITDA after year ten"],
   ["tax_rate", "Tax rate", "Of operating income"],
-  ["capex", "Capital expenditure", "Share of revenue"],
+  ["capex", "Capital expenditure", "Share of revenue now"],
   ["depreciation", "Depreciation", "Share of revenue now"],
   ["working_capital", "Working capital", "Per dollar of new revenue"],
 ];
+
+/** Everything is typed as a percentage, except for the multiple. */
+const unitOf = (name: keyof Assumptions) => (name === "exit_multiple" ? 1 : 100);
 
 export function Valuation(props: TabProps) {
   const { company } = props;
@@ -32,7 +38,7 @@ export function Valuation(props: TabProps) {
   return (
     <>
       <div className="split">
-        {rating?.reason === null && <PriceTarget rating={rating} price={company.snapshot.price} />}
+        {rating?.reason === null && <PriceTarget rating={rating} snapshot={company.snapshot} />}
         <section>
           <h2>Estimates of value</h2>
           <ValueRanges company={company} />
@@ -53,7 +59,9 @@ export function Valuation(props: TabProps) {
 }
 
 /** How the estimates become one number. */
-function PriceTarget({ rating, price }: { rating: Rating; price: number }) {
+function PriceTarget({ rating, snapshot }: { rating: Rating; snapshot: Company["snapshot"] }) {
+  const { price } = snapshot;
+  const drift = rating.cost_of_equity - snapshot.dividend_yield;
   return (
     <section>
       <h2>Price target</h2>
@@ -72,12 +80,29 @@ function PriceTarget({ rating, price }: { rating: Rating; price: number }) {
               </tr>
             ))}
             <tr className="total">
-              <th scope="row">Fair value</th>
+              <th scope="row" className="wrap">
+                Fair value
+                <span className="hint">What the methods say a share should be worth, averaged by weight</span>
+              </th>
               <td />
               <td className="number">{dollars(rating.fair_value)}</td>
             </tr>
+            <tr>
+              <th scope="row" className="wrap">
+                Price without any change in valuation
+                <span className="hint">
+                  {dollars(price, 2)} plus the {percent(rating.cost_of_equity)} a year that investors require, less
+                  dividends
+                </span>
+              </th>
+              <td />
+              <td className="number">{dollars(price * (1 + drift))}</td>
+            </tr>
             <tr className="total">
-              <th scope="row">12-month target</th>
+              <th scope="row" className="wrap">
+                12-month target
+                <span className="hint">Halfway between the two, where the price is expected to be</span>
+              </th>
               <td />
               <td className="number">{dollars(rating.target)}</td>
             </tr>
@@ -85,8 +110,8 @@ function PriceTarget({ rating, price }: { rating: Rating; price: number }) {
         </table>
       </div>
       <p className="note">
-        The price is {dollars(price, 2)}. The target assumes that half of the gap to fair value closes within a year,
-        because prices rarely move all the way.
+        Fair value is an opinion of worth, and the target a forecast of the price. They differ because prices rarely move
+        all the way to fair value within a year.
         {rating.wide && " The estimates are far apart here, so the target says less than usual."}
       </p>
     </section>
@@ -95,12 +120,12 @@ function PriceTarget({ rating, price }: { rating: Rating; price: number }) {
 
 type Draft = Record<keyof Assumptions, string>;
 
-/** Percentages as typed, so that half-finished numbers stay as they are. */
+/** Numbers as typed, so that half-finished numbers stay as they are. */
 const toDraft = (a: Assumptions) =>
-  Object.fromEntries(FIELDS.map(([name]) => [name, String(Number((a[name] * 100).toFixed(2)))])) as Draft;
+  Object.fromEntries(FIELDS.map(([name]) => [name, String(Number((a[name] * unitOf(name)).toFixed(2)))])) as Draft;
 
 const toAssumptions = (draft: Draft) =>
-  Object.fromEntries(FIELDS.map(([name]) => [name, Number((Number(draft[name]) / 100).toFixed(6))])) as unknown as Assumptions;
+  Object.fromEntries(FIELDS.map(([name]) => [name, Number((Number(draft[name]) / unitOf(name)).toFixed(6))])) as unknown as Assumptions;
 
 const isSame = (a: Draft, b: Draft) => FIELDS.every(([name]) => a[name] !== "" && Number(a[name]) === Number(b[name]));
 
@@ -181,7 +206,7 @@ function Model({ company, save, model }: TabProps & { model: CashFlowModel }) {
             <div className="fields">
               {FIELDS.map(([name, label, hint]) => (
                 <label key={name}>
-                  {label}, %
+                  {label}, {unitOf(name) === 1 ? "×" : "%"}
                   <input
                     type="number"
                     step="any"
@@ -213,6 +238,8 @@ function Model({ company, save, model }: TabProps & { model: CashFlowModel }) {
             <p className="hero small">{dollars(result.per_share, 2)}</p>
             <p className="hero-detail">
               {signedPercent(result.per_share / snapshot.price - 1, 0)} against the price of {dollars(snapshot.price, 2)}.
+              {result.per_share <= 0 &&
+                " With these assumptions the business never earns enough to be worth anything, so the model isn't part of the price target."}
             </p>
             {problem && (
               <p className="problem" role="alert">
@@ -227,8 +254,13 @@ function Model({ company, save, model }: TabProps & { model: CashFlowModel }) {
             <dl className="facts">
               <Fact name="Forecast years" value={money(result.enterprise_value - result.terminal_value)} />
               <Fact
-                name="After year ten"
+                name="After year ten, average of two"
                 value={`${money(result.terminal_value)}${result.terminal_share === null ? "" : `, ${percent(result.terminal_share, 0)}`}`}
+              />
+              <Fact name="As a growing perpetuity" value={money(result.by_growth)} />
+              <Fact
+                name="Sold at the exit multiple"
+                value={result.by_multiple === null ? "Not possible with a loss" : money(result.by_multiple)}
               />
               <Fact name="Enterprise value" value={money(result.enterprise_value)} />
               <Fact
@@ -254,7 +286,7 @@ function Model({ company, save, model }: TabProps & { model: CashFlowModel }) {
           <h2>Estimated discount rate</h2>
           <dl className="facts">
             <Fact name="10-year Treasury yield" value={percent(model.capital.risk_free, 2)} />
-            <Fact name="Beta over two years" value={model.capital.beta.toFixed(2)} />
+            <Fact name="Beta over five years" value={model.capital.beta.toFixed(2)} />
             <Fact name="Extra return of shares, assumed" value={percent(model.capital.equity_premium)} />
             <Fact name="Cost of equity" value={percent(model.capital.cost_of_equity)} />
             <Fact name="Cost of debt before tax" value={percent(model.capital.cost_of_debt)} />
@@ -264,8 +296,14 @@ function Model({ company, save, model }: TabProps & { model: CashFlowModel }) {
         </section>
       </div>
       <p className="note">
-        The base case starts from the company's own recent growth, margins and investment. The bear and bull cases move
-        growth and margin by as much as they have varied, and the discount rate by one point.
+        {model.sources.growth
+          ? "Growth in the first two years is what analysts expect. "
+          : "There are no usable forecasts, so growth is that of recent years. "}
+        {model.sources.multiple === null
+          ? "The exit multiple is assumed. "
+          : `The exit multiple is the median of similar companies (${times(model.sources.multiple)}), kept between 6 and 16. `}
+        Margins are before one-off charges. The bear and bull cases move growth and margin by as much as they have varied,
+        the discount rate by one point and the exit multiple by two.
       </p>
     </>
   );

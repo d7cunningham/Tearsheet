@@ -4,7 +4,7 @@ A backtesting engine and an equity research platform that share the same point-i
 data. In quant finance, a tearsheet summarises a strategy; in equity research, it
 summarises a company. This project produces both.
 
-> **Status: in development.** Sector reports and export aren't built yet. See the
+> **Status: in development.** Sector reports aren't built yet. See the
 > [changelog](CHANGELOG.md).
 
 ![The home page, with the backtester on the left and company reports on the right](docs/images/home.png)
@@ -138,6 +138,12 @@ minute or so, because similar companies are downloaded too.
 | Filings | Wording changes in the latest 10-K and 10-Q, insider trades, fund holdings, earnings quality |
 | Notes | Your own thesis, which a refresh keeps |
 
+### Excel export
+
+**Export to Excel** on a report downloads it as a workbook: summary, price target, cash flow model, comparable companies,
+financials, segments, analysts, news, rating and filings. The formulas are live. Choose another case or change an assumption,
+and the value, the target and the rating follow.
+
 ### Rating
 
 Seven components are scored from 0 to 100, where 50 is a typical similar company. 60 and up is
@@ -153,21 +159,23 @@ Outperform, and 40 and below is Underperform.
 | Wall Street analysts | 10% |
 | News sentiment, read by AI | 10% |
 
-The **price target** combines the company's own usual multiple, the multiples of similar companies and
-a cash flow model. It assumes that half of the gap to that value closes within a year.
+The **price target** combines the company's own usual multiple (40%), a cash flow model (25%), the multiples of
+similar companies (15%), Wall Street's average target (15%) and news sentiment (5%). It assumes that half of the gap to that value closes within a year.
 
-**The weights are a judgement and haven't been tested on the past.** An earlier score with many of the same
-measures was tested, and [it didn't predict returns](docs/decisions/0010-investibility-score.md). Read
+**The weights are a judgement, and the rating didn't predict returns.** It was rebuilt for the S&P 500 from 2012 to 2024, without analysts and
+news, and none of [5,000 other sets of weights](docs/decisions/0012-rating-simulations.md) did reliably better. Read
 the rating as a structured summary and not as a forecast. The
 [design notes](docs/decisions/0011-rating-and-target.md) have every rule.
 
-### News sentiment
+### AI
 
 Claude reads up to 40 recent headlines, picks those about the company and labels them from very negative to very
 positive. A
-fixed rule turns the labels into the score, and the report links to every headline. This is
-the only part that uses AI. It is optional and costs about $0.0015 per report with Claude Haiku 5.5, the default: set `ANTHROPIC_API_KEY`
-in `.env`. Without a key, its weight goes to the other components.
+fixed rule turns the labels into the score, and the report links to every headline.
+
+Claude also writes the reasons for the rating and the target from the report's figures, and code removes sentences that don't match
+them. Nothing else uses AI. Both are optional and cost about $0.003 per report together with Claude Haiku 5.5, the default: set
+`ANTHROPIC_API_KEY` in `.env`. Without a key, its weight goes to the other components and methods.
 
 ![Wall Street's ratings, targets and estimates](docs/images/street.png)
 

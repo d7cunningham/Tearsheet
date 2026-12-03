@@ -45,6 +45,7 @@ def financials(latest: Year, *years: Year, **changes: Any) -> Financials:  # noq
         minority_interest=0.0,
         preferred_stock=0.0,
         working_capital=None,
+        amortization=None,
     )
     return replace(plain, **changes)
 
@@ -52,6 +53,8 @@ def financials(latest: Year, *years: Year, **changes: Any) -> Financials:  # noq
 # The cash flow model
 
 FLAT = Assumptions(
+    first_growth=0.0,
+    second_growth=0.0,
     growth=0.0,
     terminal_growth=0.0,
     margin=0.2,
@@ -60,50 +63,93 @@ FLAT = Assumptions(
     capex=0.05,
     depreciation=0.05,
     working_capital=0.1,
+    exit_multiple=5.0,
 )
-START = Start(revenue=1000.0, margin=0.2, property_ratio=0.5, net_claims=500.0, shares=10.0)
+START = Start(
+    revenue=1000.0,
+    margin=0.2,
+    property_ratio=0.5,
+    amortization=0.0,
+    net_claims=500.0,
+    shares=10.0,
+)
 
 
 def test_a_company_that_never_grows_is_worth_a_perpetuity() -> None:
     result = dcf.value(START, FLAT)
-    # 1,000 of revenue leaves 150 a year after tax, and 150 forever at 10% is worth 1,500.
+    # 1,000 of revenue leaves 150 a year after tax. 150 forever at 10% is worth 1,500, and half a
+    # year's return more because it arrives through the year.
     assert [y.free_cash_flow for y in result.years] == pytest.approx([150.0] * 10)
-    assert result.enterprise_value == pytest.approx(1500)
-    assert result.per_share == pytest.approx((1500 - 500) / 10)
-    assert result.terminal_share == pytest.approx(1.1**-10)
+    forever = 1500 * 1.1**0.5
+    assert result.by_growth == pytest.approx(forever / 1.1**10)
+    assert result.by_multiple == pytest.approx(5 * 250 / 1.1**10)  # EBITDA is 200 + 50.
+    terminal = (forever + 1250) / 2 / 1.1**10
+    assert result.enterprise_value == pytest.approx(forever * (1 - 1.1**-10) + terminal)
+    assert result.per_share == pytest.approx((result.enterprise_value - 500) / 10)
+    assert result.implied_multiple == pytest.approx(forever / 250)
+    # Sold at that multiple, both estimates agree.
+    same = dcf.value(START, replace(FLAT, exit_multiple=forever / 250))
+    assert same.enterprise_value == pytest.approx(forever)
 
 
 def test_one_year_of_the_forecast_by_hand() -> None:
     start = replace(START, margin=0.1)
-    first = dcf.value(start, replace(FLAT, growth=0.1, capex=0.08)).years[0]
+    a = replace(FLAT, first_growth=0.1, capex=0.12, terminal_growth=0.02)
+    first = dcf.value(start, a).years[0]
     assert first.revenue == pytest.approx(1100)
     assert first.operating_income == pytest.approx(1100 * 0.12)  # A fifth of the way to 20%.
     assert first.tax == pytest.approx(33)
-    assert first.depreciation == pytest.approx(1100 * 0.053)  # A tenth of the way to 8%.
-    assert first.capex == pytest.approx(88)
+    assert first.depreciation == pytest.approx(55)
+    # Spending falls a tenth of the way to what wears out, plus 2% more property.
+    final = 0.05 + 0.5 * 0.02 / 1.02
+    assert first.capex == pytest.approx(1100 * (0.12 + (final - 0.12) / 10))
     assert first.working_capital == pytest.approx(10)
-    assert first.free_cash_flow == pytest.approx(132 - 33 + 58.3 - 88 - 10)
-    assert first.present_value == pytest.approx(first.free_cash_flow / 1.1)
+    assert first.free_cash_flow == pytest.approx(132 - 33 + 55 - first.capex - 10)
+    assert first.present_value == pytest.approx(first.free_cash_flow / 1.1**0.5)
 
 
-def test_growth_holds_then_fades_and_must_be_paid_for() -> None:
-    a = replace(FLAT, growth=0.1, terminal_growth=0.02, wacc=0.09)
+def test_growth_follows_its_path_and_must_be_paid_for() -> None:
+    a = replace(
+        FLAT, first_growth=0.3, second_growth=0.2, growth=0.1, terminal_growth=0.02, wacc=0.09
+    )
     years = dcf.value(START, a).years
     growth = np.array([y.revenue for y in years]) / [1000, *(y.revenue for y in years[:-1])] - 1
-    assert growth == pytest.approx([0.1] * 5 + [0.084, 0.068, 0.052, 0.036, 0.02])
+    expected = [0.3, 0.2, 0.1, 0.1, 0.1, 0.084, 0.068, 0.052, 0.036, 0.02]
+    assert growth == pytest.approx(expected)
     # Property stays at half of revenue only if capex beats depreciation by its growth.
+    for year_, rate in zip(years, expected, strict=True):
+        assert year_.capex - year_.depreciation >= 0.5 * year_.revenue * rate / (1 + rate) - 1e-9
     last = years[-1]
     assert last.capex - last.depreciation == pytest.approx(0.5 * last.revenue * 0.02 / 1.02)
+
+
+def test_the_margin_rises_as_acquired_intangibles_are_written_off() -> None:
+    start = replace(START, property_ratio=0.0, amortization=0.04)
+    years = dcf.value(start, replace(FLAT, depreciation=0.10, capex=0.05)).years
+    # Depreciation falls from 10% to the 5% that is spent, and 4 points of that are amortisation.
+    assert years[-1].depreciation == pytest.approx(50)
+    assert years[-1].operating_income == pytest.approx(240)
+    # Without acquisitions, it only means that too little is being spent.
+    plain = dcf.value(replace(start, amortization=0.0), replace(FLAT, depreciation=0.1)).years
+    assert plain[-1].operating_income == pytest.approx(200)
 
 
 def test_losses_are_not_taxed() -> None:
     result = dcf.value(START, replace(FLAT, margin=-0.1))
     assert result.years[-1].tax == 0
     assert result.terminal_share is None
+    assert result.by_multiple is None  # Nobody pays a multiple of a loss.
+    assert result.terminal_value == result.by_growth
 
 
 @pytest.mark.parametrize(
-    "bad", [{"growth": 2.0}, {"wacc": 0.05, "terminal_growth": 0.045}, {"margin": float("nan")}]
+    "bad",
+    [
+        {"growth": 2.0},
+        {"wacc": 0.05, "terminal_growth": 0.045},
+        {"margin": float("nan")},
+        {"exit_multiple": 0.0},
+    ],
 )
 def test_impossible_assumptions(bad: dict[str, float]) -> None:
     with pytest.raises(ValueError, match="must be"):
@@ -112,7 +158,8 @@ def test_impossible_assumptions(bad: dict[str, float]) -> None:
 
 def test_implied_growth_reproduces_the_price() -> None:
     base = replace(FLAT, terminal_growth=0.02)
-    price = dcf.value(START, replace(base, growth=0.137)).per_share
+    same = replace(base, first_growth=0.137, second_growth=0.137, growth=0.137)
+    price = dcf.value(START, same).per_share
     assert dcf.implied_growth(START, base, price) == pytest.approx(0.137)
     assert dcf.implied_growth(START, base, 1e9) is None
 
@@ -131,12 +178,16 @@ def test_sensitivity_table() -> None:
 def test_cost_of_capital() -> None:
     f = financials(year(interest_expense=6.0), debt=100.0)
     capital = dcf.cost_of_capital(f, market_cap=300.0, beta=1.2, risk_free=0.04, tax_rate=0.25)
-    assert capital.cost_of_equity == pytest.approx(0.10)
+    assert capital.cost_of_equity == pytest.approx(0.04 + 1.2 * dcf.EQUITY_PREMIUM)
     assert capital.cost_of_debt == pytest.approx(0.06)
-    assert capital.wacc == pytest.approx(0.75 * 0.10 + 0.25 * 0.06 * 0.75)
+    assert capital.wacc == pytest.approx(0.75 * capital.cost_of_equity + 0.25 * 0.06 * 0.75)
     # Interest far out of line with today's debt isn't believed.
     strange = financials(year(interest_expense=90.0), debt=100.0)
     assert dcf.cost_of_capital(strange, 300.0, 1.2, 0.04, 0.25).cost_of_debt == pytest.approx(0.10)
+    # Nor that it borrows as cheaply as the government.
+    old_loans = financials(year(interest_expense=2.0), debt=100.0)
+    cheap = dcf.cost_of_capital(old_loans, 300.0, 1.2, 0.04, 0.25)
+    assert cheap.cost_of_debt == pytest.approx(0.05)
 
 
 def test_defaults_come_from_the_companys_own_history() -> None:
@@ -147,7 +198,7 @@ def test_defaults_come_from_the_companys_own_history() -> None:
     f = financials(years[-1], *years, working_capital=13.31)
     capital = dcf.cost_of_capital(f, 300.0, 1.0, 0.04, 0.21)
     base = dcf.default_assumptions(f, capital)
-    assert base.growth == pytest.approx(0.1)
+    assert base.first_growth == base.second_growth == base.growth == pytest.approx(0.1)
     assert (base.margin, base.capex, base.tax_rate) == (0.2, 0.05, 0.21)
     assert base.depreciation == base.capex  # Not reported, so assumed equal.
     assert base.working_capital == pytest.approx(0.1)
@@ -157,6 +208,68 @@ def test_defaults_come_from_the_companys_own_history() -> None:
     assert start is not None
     bear, middle, bull = (dcf.value(start, cases[k]).per_share for k in ("bear", "base", "bull"))
     assert bear < middle < bull
+
+
+def test_defaults_follow_analysts_forecasts() -> None:
+    years = [year(2024, revenue=90.0), year(2025, revenue=100.0)]
+    # Half of fiscal 2026 has passed.
+    latest = replace(year(revenue=105.0), end=date(2026, 7, 1))
+    f = financials(latest, *years)
+    street = {
+        "estimates": [
+            {"period": "This year", "revenue": 120.0, "revenue_growth": 0.2},
+            {"period": "Next year", "revenue": 132.0, "revenue_growth": 0.1},
+        ]
+    }
+    found = dcf.expected_growth(f, street)
+    assert found is not None
+    # The next twelve months are half of 120 and half of 132.
+    assert found == pytest.approx((126 / 105 - 1, 0.1), abs=2e-3)
+    capital = dcf.cost_of_capital(f, 300.0, 1.0, 0.04, 0.21)
+    base = dcf.default_assumptions(f, capital, street, peer_multiple=30.0)
+    assert base.growth == pytest.approx((0.1 + 100 / 90 - 1) / 2, abs=1e-4)
+    assert base.exit_multiple == 16  # Today's multiples rarely last ten years.
+    assert dcf.default_assumptions(f, capital).exit_multiple == dcf.DEFAULT_MULTIPLE
+
+    # Forecasts that start from a revenue the company never had are about something else.
+    assert dcf.expected_growth(replace(f, years=[year(2025, revenue=50.0)]), street) is None
+    assert dcf.expected_growth(f, None) is None
+
+
+def test_very_large_companies_are_not_expected_to_grow_fast_for_long() -> None:
+    def later(size: float) -> float:
+        years = [year(2022 + n, revenue=size * 1.3**n) for n in range(4)]
+        f = financials(years[-1], *years)
+        return dcf.default_assumptions(f, dcf.cost_of_capital(f, 1.0, 1.0, 0.04, 0.2)).growth
+
+    assert (later(1e9), later(100e9)) == (0.20, 0.10)
+
+
+def test_one_off_charges_and_missing_investment() -> None:
+    charged = year(
+        revenue=100.0,
+        operating_income=5.0,
+        impairments=10.0,
+        restructuring=5.0,
+        depreciation=8.0,
+        fixed_assets=41.0,
+    )
+    f = financials(charged)
+    start = dcf.starting_point(f)
+    assert start is not None
+    assert start.margin == pytest.approx(0.20)
+    base = dcf.default_assumptions(f, dcf.cost_of_capital(f, 300.0, 1.0, 0.04, 0.21))
+    assert base.margin == pytest.approx(0.20)
+    assert base.capex == pytest.approx(0.08 + 0.41 * 0.025 / 1.025, abs=1e-4)  # And not zero.
+
+    # The target lies between the latest year and the average, unless the latest was a loss.
+    before = [year(2022 + n, revenue=100.0, operating_income=10.0) for n in range(3)]
+
+    def margin(income: float) -> float:
+        f = financials(year(revenue=100.0, operating_income=income), *before)
+        return dcf.default_assumptions(f, dcf.cost_of_capital(f, 300.0, 1.0, 0.04, 0.2)).margin
+
+    assert (margin(20.0), margin(-30.0)) == pytest.approx((0.15, 0.10))
 
 
 def test_no_model_without_revenue_or_income() -> None:
@@ -299,6 +412,8 @@ def test_financials_use_only_what_was_filed(tmp_path: Path) -> None:
             "InterestExpense": 10,
             "Depreciation": 30,
             "AmortizationOfIntangibleAssets": 20,
+            "GoodwillImpairmentLoss": 15,
+            "RestructuringSettlementAndImpairmentProvisions": 40,
         }.items()
     ]
     shares = "EntityCommonStockSharesOutstanding"
@@ -320,6 +435,9 @@ def test_financials_use_only_what_was_filed(tmp_path: Path) -> None:
     # Neither operating income nor total depreciation is reported, but both follow from the rest.
     assert now.latest.operating_income == pytest.approx(120)
     assert now.latest.depreciation == pytest.approx(60)
+    # The combined figure has the impairment in it, which mustn't count twice.
+    assert now.latest.impairments == pytest.approx(18)
+    assert now.latest.restructuring == pytest.approx(48 - 18)
     assert now.growth() == pytest.approx((1200 / 1000) ** 0.5 - 1)
 
 

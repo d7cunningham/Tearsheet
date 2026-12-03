@@ -1,8 +1,11 @@
 """The price target: what a share should trade at in twelve months.
 
-Three ways of valuing a company are averaged with fixed weights into a fair value in twelve months.
-One that can't be used passes its weight to the others. A value as of today grows by the return that
-investors require, less dividends, to become one in twelve months.
+Three ways of valuing a company and two opinions are averaged with fixed weights into a fair value
+in twelve months. A value as of today grows by the return that investors require, less dividends,
+to become one in twelve months.
+
+If a valuation can't be used, the other valuations share its weight, so opinions never count for
+more than usual. If an opinion is missing, the valuations share its weight too.
 
 Prices rarely move all the way to such an estimate within a year, and the market may know something
 that the model doesn't. So the target assumes that half of the gap closes. The gap is measured from
@@ -10,7 +13,7 @@ where the price would be if it only grew by the required return.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from statistics import median
 from typing import Any
@@ -23,13 +26,21 @@ from tearsheet.research.financials import ratio
 from tearsheet.research.measures import CompanyMeasures, PriceHistory
 
 # Similar companies count least, because they are often a poor match.
-HISTORY, PEERS, CASH_FLOW = 0.60, 0.15, 0.25
+HISTORY, PEERS, CASH_FLOW = 0.40, 0.15, 0.25
+ANALYSTS, NEWS = 0.15, 0.05
+CASH_FLOW_NAME, NEWS_NAME = "Cash flow model", "News sentiment"
+HISTORY_NAME = "Its usual 5-year"
 
 _YEARS = 5
 _LEAST_MONTHS = 24
 _SENSIBLE_YIELD = (0.01, 0.25)
 _GROWTH_LIMITS = (-0.4, 0.5)
 _LEAST_PEERS = 3
+_LEAST_ANALYSTS = 3
+# How far a multiple may move back to its median. Some shares were once valued far higher.
+_MULTIPLE_LIMIT = 0.5
+# How far the best or worst possible news score moves the price.
+NEWS_EFFECT = 0.2
 WIDE = 2.5
 CLOSING = 0.5
 
@@ -78,36 +89,67 @@ class Inputs:
     cash_flow_value: float | None
     past_growth: float | None
     """Revenue growth in recent years, for when there are no forecasts."""
+    news: float | None = None
+    """The news score from 0 to 100, with 50 as neutral."""
 
 
 def set_target(
     inputs: Inputs, history: "OwnMultiples | None", finance: bool = False
 ) -> Target | None:
-    """Combine whatever methods can be used, or return None if there are none."""
+    """Combine whatever can be used, or return None if there is only opinion."""
     ahead = 1 + inputs.cost_of_equity - inputs.dividend_yield
-    found = [
+    expected = inputs.price * ahead
+    valuations = _usable(
         (HISTORY, _own_history(inputs, history)),
         (PEERS, _similar_companies(inputs, ahead, finance)),
         (CASH_FLOW, _cash_flow(inputs, ahead)),
-    ]
-    usable = [(weight, *method) for weight, method in found if method and method[2] > 0]
-    whole = sum(weight for weight, *_ in usable)
-    if not usable:
+    )
+    if not valuations:
         return None
-    methods = [Method(name, detail, w / whole, price) for w, name, detail, price in usable]
+    opinions = _usable((ANALYSTS, _analysts(inputs)), (NEWS, _news(inputs, expected)))
+    share = 1 - sum(method.weight for method in opinions)
+    whole = sum(method.weight for method in valuations)
+    methods = [replace(m, weight=m.weight * share / whole) for m in valuations] + opinions
     fair = sum(method.weight * method.value for method in methods)
-    expected = inputs.price * ahead
     return Target(expected + CLOSING * (fair - expected), fair, methods)
 
 
 _Found = tuple[str, str, float]
 
 
+def _usable(*found: tuple[float, _Found | None]) -> list[Method]:
+    return [
+        Method(method[0], method[1], weight, method[2])
+        for weight, method in found
+        if method and method[2] > 0
+    ]
+
+
+def _analysts(inputs: Inputs) -> _Found | None:
+    street = inputs.street or {}
+    target, analysts = street.get("target"), street.get("analysts") or 0
+    if not target or analysts < _LEAST_ANALYSTS:
+        return None
+    return "Wall Street analysts", f"Average target of {analysts} analysts", target
+
+
+def _news(inputs: Inputs, expected: float) -> _Found | None:
+    """Move the price up or down from where it would be anyway."""
+    if inputs.news is None:
+        return None
+    effect = NEWS_EFFECT * (inputs.news - 50) / 50
+    shown = f"{effect:+.1%}".replace("-", "\N{MINUS SIGN}")
+    detail = (
+        f"Score of {inputs.news:.0f} out of 100, read by AI, moves the expected price by {shown}"
+    )
+    return NEWS_NAME, detail, expected * (1 + effect)
+
+
 def _cash_flow(inputs: Inputs, ahead: float) -> _Found | None:
     if inputs.cash_flow_value is None:
         return None
     detail = f"Base case of ${inputs.cash_flow_value:,.2f} today, a year on"
-    return "Cash flow model", detail, inputs.cash_flow_value * ahead
+    return CASH_FLOW_NAME, detail, inputs.cash_flow_value * ahead
 
 
 def _own_history(inputs: Inputs, history: "OwnMultiples | None") -> _Found | None:
@@ -130,11 +172,21 @@ def _own_history(inputs: Inputs, history: "OwnMultiples | None") -> _Found | Non
     low, high = _GROWTH_LIMITS
     growth = min(max(growth, low), high)
     shown = f"{growth:+.0%}".replace("-", "\N{MINUS SIGN}")
-    detail = (
-        f"{history.name} moves from {history.now:.1f}x to its {_YEARS}-year median of "
-        f"{history.usual:.1f}x, with the growth {source} ({shown})"
+    reached = min(
+        max(history.usual, history.now * (1 - _MULTIPLE_LIMIT)), history.now * (1 + _MULTIPLE_LIMIT)
     )
-    return "Its own history", detail, inputs.price * history.usual / history.now * (1 + growth)
+    goal = f"its {_YEARS}-year median of {history.usual:.1f}x"
+    if reached != history.usual:
+        goal = f"{reached:.1f}x, the limit of {_MULTIPLE_LIMIT:.0%} on the way to {goal}"
+    detail = (
+        f"{history.name} moves from {history.now:.1f}x to {goal}, "
+        f"with the growth {source} ({shown})"
+    )
+    return (
+        f"{HISTORY_NAME} {history.name}",
+        detail,
+        inputs.price * reached / history.now * (1 + growth),
+    )
 
 
 def _similar_companies(inputs: Inputs, ahead: float, finance: bool) -> _Found | None:

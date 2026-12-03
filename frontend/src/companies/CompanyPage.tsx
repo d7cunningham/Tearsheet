@@ -10,6 +10,7 @@ import {
   fetchCompany,
   isNotFound,
   saveNotes,
+  workbookLink,
 } from "../api";
 import { DeleteButton } from "../DeleteButton";
 import { day, decimal, dollars, money, signedPercent, times } from "../format";
@@ -132,6 +133,9 @@ function CompanyView({ loaded }: { loaded: Company }) {
             <button type="button" className="button" onClick={() => rebuild()} disabled={run.busy}>
               Refresh
             </button>
+            <a className="button primary" href={workbookLink(ticker)} download>
+              Export to Excel
+            </a>
             <DeleteButton
               name={`report on ${ticker}`}
               onDelete={() => deleteCompany(ticker)}
@@ -192,8 +196,8 @@ function CompanyView({ loaded }: { loaded: Company }) {
       </div>
       {!TABS.some(([path]) => path === tab) && <p className="note">There is no such part of the report.</p>}
       <p className="note">
-        Made on {day(company.created)} from public data by fixed rules. AI only reads the news. This isn't investment
-        advice, and the weights behind the rating haven't been tested on the past.
+        Made on {day(company.created)} from public data by fixed rules. AI only reads the news and writes the reasons. This isn't investment
+        advice. On past data, the rating described companies but didn't predict their returns.
       </p>
     </article>
   );

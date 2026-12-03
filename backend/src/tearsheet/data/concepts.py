@@ -21,6 +21,9 @@ class Concept:
     unit: str = "USD"
 
 
+# Includes taxes that are passed on, which can be most of it, as with tobacco.
+SALES_WITH_TAXES = "RevenueFromContractWithCustomerIncludingAssessedTax"
+
 CONCEPTS: dict[str, Concept] = {
     # Income statement
     "revenue": Concept(
@@ -33,7 +36,7 @@ CONCEPTS: dict[str, Concept] = {
             "RevenuesExcludingInterestAndDividends",
             # These can leave out leases, interest and other income, so totals come first.
             "RevenueFromContractWithCustomerExcludingAssessedTax",
-            "RevenueFromContractWithCustomerIncludingAssessedTax",
+            SALES_WITH_TAXES,
             "SalesRevenueNet",
             "SalesRevenueGoodsNet",
         ),
@@ -74,6 +77,7 @@ CONCEPTS: dict[str, Concept] = {
             "PaymentsToExploreAndDevelopOilAndGasProperties",
             "PaymentsForProceedsFromProductiveAssets",
             "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+            "PaymentsToAcquireOtherProductiveAssets",
         ),
     ),
     "depreciation_and_amortization": Concept(
@@ -88,8 +92,9 @@ CONCEPTS: dict[str, Concept] = {
     "depreciation": Concept("flow", ("Depreciation",)),
     "amortization_of_intangibles": Concept("flow", ("AmortizationOfIntangibleAssets",)),
     "stock_compensation": Concept("flow", ("ShareBasedCompensation",)),
-    "restructuring": Concept(
-        "flow", ("RestructuringCharges", "RestructuringSettlementAndImpairmentProvisions")
+    "restructuring": Concept("flow", ("RestructuringCharges",)),
+    "restructuring_and_impairments": Concept(
+        "flow", ("RestructuringSettlementAndImpairmentProvisions",)
     ),
     "impairments": Concept(
         "flow", ("AssetImpairmentCharges", "GoodwillImpairmentLoss", "ImpairmentOfRealEstate")
@@ -173,7 +178,14 @@ CONCEPTS: dict[str, Concept] = {
     ),
     "minority_interest": Concept("instant", ("MinorityInterest",)),
     "preferred_stock": Concept("instant", ("PreferredStockValue",)),
-    "property": Concept("instant", ("PropertyPlantAndEquipmentNet",)),
+    "property": Concept(
+        "instant",
+        (
+            "PropertyPlantAndEquipmentNet",
+            "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAsset"
+            "AfterAccumulatedDepreciationAndAmortization",
+        ),
+    ),
 }
 
 # Share counts need special handling; see `Fundamentals.shares_outstanding`.

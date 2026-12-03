@@ -7,22 +7,51 @@ Status: accepted, 2026-12-03
 **A report is a dated snapshot.** Opening one never downloads or recalculates anything. Refreshing
 replaces it. Your thesis, peers and assumptions are in a separate file and survive.
 
-**The cash flow model** forecasts free cash flow to the firm for ten years. Growth holds for five
-years and then falls in a straight line to its long-run rate. The margin reaches its target in year
-five. By year ten, depreciation is at the level that keeps property in proportion to revenue, so
-growth after that has to be paid for. Without this, a company investing heavily today looks as if
-it could stop investing and keep growing.
+**The cash flow model** forecasts free cash flow to the firm for ten years. The first version was too low: over 118
+companies, the middle value was 72% of the share price. Its arithmetic was right, but its assumptions weren't what
+analysts use. These changed, each for its own reason and not to match prices:
 
-**The defaults are mechanical:** three-year averages of the company's own growth, margin and
-investment, within limits. They are a starting point to disagree with. The bear and bull cases move
-growth and margin by as much as they have varied at this company, and the discount rate by a point.
+| Part | First version | Now |
+|---|---|---|
+| Growth | Last three years | Analysts' forecasts for two years, then the average of those and the past until year five, at most 20% (10% above $50 billion of revenue) |
+| Margin | Average of three years | Middle between that and the latest, before one-off charges |
+| Investment | Same share of revenue throughout | Falls to what replaces wear and pays for growth, and never less than that |
+| Acquired intangibles | Written off forever | The cost ends, as it isn't repeated |
+| Missing investment | Counted as zero | What wears out, plus long-run growth |
+| Discounting | End of each year | Middle of each year |
+| After year ten | Growing perpetuity | Average of that and an EV/EBITDA multiple: the median of similar companies, from 6 to 16 |
+| Equity premium | 5% | 4.5%, between Kroll (5.0%) and Damodaran (4.1%), both September 2026 |
+| Beta | Two years | Five years of weekly returns, moved a third towards one (Blume, 1975) |
+| Cost of debt | At least the Treasury yield | At least one point above it |
 
-**The discount rate** uses the 10-year Treasury yield, an assumed 5% equity premium, and beta from two
-years of weekly returns moved a third towards one (Blume, 1975). The premium is a judgement that
-nobody can measure well, which is why the rate can be changed.
+| Over 118 companies, 3 December 2026 | First version | Now |
+|---|---|---|
+| Middle value, relative to the price | 72% | 92% |
+| Within 30% of the price | 37% | 49% |
+| Within 50% of the price | 53% | 69% |
+| More than twice the price | 8% | 3% |
+| Negative | 8% | 2% |
+
+The inputs were compared with Yahoo's for 132 companies. The middle ratio was 1.00 for revenue, EBITDA (0.99), operating
+cash flow and shares. Debt is often lower here, because leases are left out.
+
+**Being close to the price isn't the goal.** A model that always agreed with it would say nothing. Expensive companies
+still come out far below it: Apple at 60%, Costco and Coca-Cola at just over 40%. For Apple that is $211, and a
+[model by the University of Iowa](https://henryfund.tippie.uiowa.edu/sites/henryfund.tippie.uiowa.edu/files/2025-11/f25_AAPL.pdf)
+gave $206 a year earlier. Companies with losses, such as Rivian, get a negative value, which the target leaves out.
+
+**The exit multiple brings the market in.** So the model depends partly on what similar companies are worth today. Half of
+the value after year ten still doesn't.
+
+**The bear and bull cases** move growth and margin by as much as they have varied at this company, the discount rate by a
+point and the exit multiple by two.
 
 **Implied growth turns the model around.** It finds the growth that would justify today's price, which
 is often easier to judge than a value.
+
+**The Excel export is a working model.** Its formulas lead from the discount rate to the value, the price target and the
+rating. Every formula is stored with its result, and the tests have an independent program calculate all of them again.
+Inputs are blue, formulas black and links to other sheets green, as is usual in banks.
 
 **Banks, insurers and property trusts get no cash flow model.** Borrowing is part of how they operate. They are
 compared on P/E and P/B.
@@ -60,6 +89,9 @@ read the notes.
 - Apple's product and segment revenue adds up to its reported total.
 
 ## Known limitations
+
+- **Revenue can still be wrong in single years.** A total that is less than half of another sales figure in the same report is
+  ignored. An error that is smaller, or that was filed in a different report, stays: BlackRock from 2021 to 2024, Emerson in 2021 and 2022.
 
 - Needs a 10-K. Funds and most foreign companies have none.
 - A few companies only report shares per class, and can't be covered: Berkshire Hathaway, Visa,

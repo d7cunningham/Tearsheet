@@ -16,6 +16,7 @@ from typing import Any
 
 from tearsheet.daily import latest_session
 from tearsheet.data.cache import Cache, write_bytes
+from tearsheet.data.claude import Claude
 from tearsheet.data.company import (
     INDUSTRIES,
     TREASURY,
@@ -31,7 +32,6 @@ from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError, NotFoundError
 from tearsheet.data.holdings import update_holdings
 from tearsheet.data.insiders import raw_name
-from tearsheet.data.newsreader import NewsReader
 from tearsheet.data.prices import PriceProvider
 from tearsheet.data.reddit import MENTIONS, update_mentions
 from tearsheet.data.street import StreetProvider
@@ -45,11 +45,18 @@ from tearsheet.research.company import (
     build_company_report,
     value_under,
 )
-from tearsheet.research.dcf import Assumptions, Start
+from tearsheet.research.dcf import DEFAULT_MULTIPLE, Assumptions, Start
+from tearsheet.research.explanation import (
+    build_explanation,
+    facts_of,
+    is_explained,
+    store_reasons,
+)
 from tearsheet.research.filings import insider_filings, report_pairs
 from tearsheet.research.financials import load_financials
 from tearsheet.research.industry import FINANCE, find_peers, sector_of
 from tearsheet.research.opinion import STREET, is_read, store_reading
+from tearsheet.research.target import HISTORY_NAME
 
 MOST_PEERS = 15
 _INDUSTRIES_DAYS = 90
@@ -57,6 +64,11 @@ _TREASURY_DAYS = 1
 _PEER_FACTS_DAYS = 7
 _PEER_OPINIONS_DAYS = 3
 _MENTIONS_DAYS = 0.5
+_NEW_MODEL = 4
+_OLD_HISTORY = "Its own history"
+_OLD_MODEL = (
+    "The cash flow model has changed since this report was made. Refresh it to see the new one."
+)
 
 
 @dataclass(frozen=True)
@@ -78,8 +90,8 @@ class Sources:
     prices: PriceProvider
     sec: EdgarClient
     street: StreetProvider
-    reader: NewsReader | None = None
-    """Reads the news. None if there is no key for it."""
+    claude: Claude | None = None
+    """Reads the news and writes the reasons. None if there is no key for it."""
     mentions: Callable[[Cache], None] = update_mentions
     progress: Callable[[str], None] = lambda _: None
     cancel: threading.Event = field(default_factory=threading.Event)
@@ -112,13 +124,30 @@ class ResearchDesk:
         report = self._report(ticker)
         if "rating" not in report:
             report["sentiment"] = None
-        parts = {"rating": None, "street": None}
+        if report["schema"] < _NEW_MODEL and report["valuation"]["reason"] is None:
+            report["valuation"] = {"reason": _OLD_MODEL}
+        for method in (report.get("rating") or {}).get("methods", []):
+            if method["name"] == _OLD_HISTORY:  # Its detail starts with the multiple.
+                method["name"] = f"{HISTORY_NAME} {method['detail'].partition(' ')[0]}"
+        parts = {"rating": None, "street": None, "explanation": None}
         return parts | report | {"notes": asdict(self.notes(ticker))}
 
     def notes(self, ticker: str) -> Notes:
         """Return the user's notes on a company."""
         path = self._path(ticker, "notes")
-        return Notes(**json.loads(path.read_text(encoding="utf-8"))) if path.exists() else Notes()
+        if not path.exists():
+            return Notes()
+        notes = Notes(**json.loads(path.read_text(encoding="utf-8")))
+        own = notes.assumptions
+        if own is None or "exit_multiple" in own:
+            return notes
+        # Saved before the model had these.
+        added = {
+            "first_growth": own["growth"],
+            "second_growth": own["growth"],
+            "exit_multiple": DEFAULT_MULTIPLE,
+        }
+        return replace(notes, assumptions=own | added)
 
     def all(self) -> list[dict[str, Any]]:
         """Return the main figures of every report, by ticker."""
@@ -158,6 +187,7 @@ class ResearchDesk:
         sources.step("Building the report")
         report = build_company_report(self._cache, ticker, others, no_reading=unread)
         report["warnings"] += problems
+        report["explanation"] = self._explain(ticker, report, sources)
         report["peers_chosen"] = notes.peers is not None
         self._write(ticker, "report", report)
         self._write(ticker, "summary", _summary(report, profile))
@@ -190,7 +220,7 @@ class ResearchDesk:
 
     def value(self, ticker: str, assumptions: dict[str, float]) -> dict[str, Any]:
         """Value the company under other assumptions, without saving anything."""
-        report = self._report(ticker)
+        report = self.read(ticker)
         start = report["valuation"].get("start")
         if start is None:
             raise DataError(f"There is no cash flow model for {ticker}")
@@ -357,23 +387,44 @@ class ResearchDesk:
         news = (self._cache.read_opinion(STREET, ticker) or {}).get("news") or []
         if not news:
             return "No recent headlines were found."
-        reader = sources.reader
-        if reader is None:
+        claude = sources.claude
+        if claude is None:
             return (
                 "Reading the news is off. Set ANTHROPIC_API_KEY in .env to turn it on. "
                 "Its weight in the rating goes to the other components."
             )
         now = datetime.now(UTC)
-        if is_read(self._cache, ticker, news, reader.model, now):
+        if is_read(self._cache, ticker, news, claude.model, now):
             return None
         sources.step("Claude is reading the news")
         try:
-            reading = reader.read(load_profile(self._cache, ticker).name, ticker, news)
+            reading = claude.read_news(load_profile(self._cache, ticker).name, ticker, news)
         except DataError as error:
             return f"{error}. Its weight in the rating goes to the other components."
         created = now.isoformat(timespec="seconds")
-        store_reading(self._cache, ticker, news, reading, reader.model, created)
+        store_reading(self._cache, ticker, news, reading, claude.model, created)
         return None
+
+    def _explain(
+        self, ticker: str, report: dict[str, Any], sources: Sources
+    ) -> dict[str, Any] | None:
+        """Have the reasons for the rating put into words, unless they already are.
+
+        This is only an extra, so a failure is mentioned in its place.
+        """
+        claude = sources.claude
+        if claude is None or report["rating"]["reason"] is not None:
+            return None
+        facts = facts_of(report)
+        if not is_explained(self._cache, ticker, facts, claude.model):
+            sources.step("Claude is writing the reasons")
+            try:
+                reasons = claude.explain(facts)
+            except DataError as error:
+                return {"reason": f"{error}."}
+            now = datetime.now(UTC).isoformat(timespec="seconds")
+            store_reasons(self._cache, ticker, facts, reasons, claude.model, now)
+        return build_explanation(self._cache, ticker, report)
 
     def _fetch_filings(self, profile: Profile, sources: Sources) -> int:
         """Download the filings that are read in full. Returns how many are missing."""

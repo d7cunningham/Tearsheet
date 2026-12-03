@@ -29,12 +29,13 @@ from tearsheet.research.quality import check_quality
 from tearsheet.research.rating import rate
 from tearsheet.research.target import Inputs, own_multiples, set_target
 
-SCHEMA = 3
+SCHEMA = 4
 MARKET = "SPY"
 
 _CHART_YEARS = 5
-_BETA_WEEKS = 104
+_BETA_WEEKS = 260
 _LEAST_WEEKS = 52
+_LEAST_MULTIPLES = 3
 _BREAKDOWN_YEARS = 5
 
 # XBRL names countries by code or by these words.
@@ -94,11 +95,12 @@ def build_company_report(
         )
 
     risk_free, beta = _market_risk(cache, market, today, warnings)
-    valuation = _valuation(company, risk_free, beta, finance)
     known = [f for f in profile.filings if f.filed <= today]
     checks = check_quality(financials.years, known, today, finance)
     snapshot = _snapshot(company, profile, sector, market)
     comps = compare(company, others, finance)
+    street = cache.read_opinion(STREET, ticker)
+    valuation = _valuation(company, risk_free, beta, finance, street, comps)
     sentiment = build_sentiment(cache, ticker, today, no_reading)
     required = risk_free + beta * dcf.EQUITY_PREMIUM
     target = set_target(
@@ -106,11 +108,12 @@ def build_company_report(
             price=price,
             dividend_yield=snapshot["dividend_yield"],
             cost_of_equity=required,
-            street=cache.read_opinion(STREET, ticker),
+            street=street,
             peers=[(other.price, cache.read_opinion(STREET, other.ticker)) for other in others],
             comps=comps,
             cash_flow_value=None if valuation["reason"] else valuation["result"]["per_share"],
             past_growth=financials.growth(),
+            news=sentiment.get("score"),
         ),
         own_multiples(cache, ticker, today),
         finance,
@@ -236,7 +239,14 @@ def _market_risk(
     return risk_free, beta
 
 
-def _valuation(company: Company, risk_free: float, beta: float, finance: bool) -> dict[str, Any]:
+def _valuation(
+    company: Company,
+    risk_free: float,
+    beta: float,
+    finance: bool,
+    street: dict[str, Any] | None,
+    comps: dict[str, Any],
+) -> dict[str, Any]:
     financials = company.financials
     if finance:
         return {
@@ -250,11 +260,17 @@ def _valuation(company: Company, risk_free: float, beta: float, finance: bool) -
     tax = dcf.usual_tax_rate(financials)
     cap = company.price * financials.shares
     capital = dcf.cost_of_capital(financials, cap, beta, risk_free, tax)
-    base = dcf.default_assumptions(financials, capital)
+    known = [row["ev_ebitda"] for row in comps["rows"] if row["ev_ebitda"]]
+    multiple = comps["median"]["ev_ebitda"] if len(known) >= _LEAST_MULTIPLES else None
+    base = dcf.default_assumptions(financials, capital, street, multiple)
     return {
         "reason": None,
         "capital": asdict(capital),
         "start": asdict(start),
+        "sources": {
+            "growth": dcf.expected_growth(financials, street) is not None,
+            "multiple": multiple,
+        },
         **value_under(start, base, company.price),
         "scenarios": [
             {"name": name, "assumptions": asdict(a), "per_share": dcf.value(start, a).per_share}
@@ -275,7 +291,7 @@ def value_under(start: dcf.Start, assumptions: dcf.Assumptions, price: float) ->
 
 
 def measure_beta(market: Market) -> float | None:
-    """Return beta to the market from two years of weekly returns, moved a third towards one.
+    """Return beta to the market from five years of weekly returns, moved a third towards one.
 
     Estimates tend to be too extreme, and this is the usual correction (Blume, 1975).
     """

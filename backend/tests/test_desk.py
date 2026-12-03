@@ -32,7 +32,7 @@ from tests.test_api import finish
 from tests.test_edgar import client as edgar
 from tests.test_filings import form4, instance, sentence
 from tests.test_prices import price_frame
-from tests.test_street import HEADLINES, reader
+from tests.test_street import HEADLINES, fake_claude
 
 TODAY = datetime.now(UTC).date()
 LAST = (TODAY - timedelta(days=60)).year - 1  # The last year with an annual report.
@@ -313,12 +313,14 @@ def test_without_a_key_the_news_has_no_weight(desk: ResearchDesk) -> None:
 
 
 def test_news_is_read_once_and_counts(desk: ResearchDesk) -> None:
-    claude, requests = reader()
-    chosen = replace(sources(), reader=claude)
+    claude, requests = fake_claude()
+    chosen = replace(sources(), claude=claude)
     for _ in range(2):
         desk.refresh("AAA", chosen, peers=PEERS)
-    assert len(requests) == 1  # The same headlines aren't paid for twice.
+    # One for the news and one for the reasons. Neither is paid for twice while nothing changes.
+    assert len(requests) == 2
     report = desk.read("AAA")
+    assert report["explanation"]["rating"] == ["It is simple."]
     news = next(p for p in report["rating"]["components"] if p["name"] == "news")
     assert (news["score"], news["weight"]) == (report["sentiment"]["score"], pytest.approx(0.1))
 
@@ -327,11 +329,29 @@ def test_news_is_read_once_and_counts(desk: ResearchDesk) -> None:
 
 
 def test_a_failed_reading_never_shows_an_older_one(desk: ResearchDesk) -> None:
-    desk.refresh("AAA", replace(sources(), reader=reader()[0]))
-    broken = reader(status=401)[0]
+    desk.refresh("AAA", replace(sources(), claude=fake_claude()[0]))
+    broken = fake_claude(status=401)[0]
     broken.model = "another-model"  # So that the last reading can't be used again.
-    desk.refresh("AAA", replace(sources(), reader=broken))
+    desk.refresh("AAA", replace(sources(), claude=broken))
     assert "didn't accept the API key" in desk.read("AAA")["sentiment"]["reason"]
+
+
+def test_reasons_are_only_an_extra(desk: ResearchDesk) -> None:
+    desk.refresh("AAA", sources(), peers=PEERS)
+    assert desk.read("AAA")["explanation"] is None
+    desk.refresh("AAA", replace(sources(), claude=fake_claude(status=429)[0]))
+    report = desk.read("AAA")
+    assert "limit" in report["explanation"]["reason"]
+    assert report["rating"]["reason"] is None
+
+
+def test_older_reports_get_the_new_name_of_a_method(desk: ResearchDesk, tmp_path: Path) -> None:
+    desk.refresh("AAA", sources(), peers=PEERS)
+    path = tmp_path / "research" / "AAA" / "report.json"
+    old = json.loads(path.read_text())
+    old["rating"]["methods"][0] |= {"name": "Its own history", "detail": "P/S moves from 3x"}
+    path.write_text(json.dumps(old))
+    assert desk.read("AAA")["rating"]["methods"][0]["name"] == "Its usual 5-year P/S"
 
 
 def test_analyst_data_of_peers_is_kept_for_days(desk: ResearchDesk) -> None:
@@ -349,6 +369,26 @@ def test_reports_from_before_the_rating_still_open(desk: ResearchDesk, tmp_path:
     path.write_text(json.dumps(old | {"sentiment": {"tone": {}}}))
     report = desk.read("AAA")
     assert (report["rating"], report["street"], report["sentiment"]) == (None, None, None)
+
+
+def test_the_old_cash_flow_model_is_not_shown(desk: ResearchDesk, tmp_path: Path) -> None:
+    desk.refresh("AAA", sources())
+    folder = tmp_path / "research" / "AAA"
+    old = json.loads((folder / "report.json").read_text())
+    own = dict(old["valuation"]["assumptions"])
+    for name in ("first_growth", "second_growth", "exit_multiple"):
+        del own[name]
+    (folder / "report.json").write_text(json.dumps(old | {"schema": 3}))
+    (folder / "notes.json").write_text(json.dumps({"assumptions": own}))
+    report = desk.read("AAA")
+    assert "Refresh" in report["valuation"]["reason"]
+    with pytest.raises(DataError, match="no cash flow model"):
+        desk.value("AAA", own)
+    # The user's own case is kept, and works with the new model.
+    desk.refresh("AAA", sources())
+    kept = desk.read("AAA")["notes"]["assumptions"]
+    assert kept["first_growth"] == kept["growth"] == own["growth"]
+    assert desk.value("AAA", kept)["result"]["per_share"] > 0
 
 
 def test_banks_get_no_cash_flow_model(desk: ResearchDesk) -> None:
@@ -441,6 +481,10 @@ def test_api_round_trip(api: TestClient) -> None:
     assert richer["result"]["per_share"] > same["result"]["per_share"]
     refused = api.post(url, json=base | {"wacc": 0.01})
     assert (refused.status_code, "discount rate" in refused.json()["detail"]) == (400, True)
+
+    file = api.get("/api/companies/AAA/workbook")
+    assert "AAA-tearsheet-" in file.headers["content-disposition"]
+    assert file.content.startswith(b"PK")  # A zip archive, as .xlsx files are.
 
     notes = {"thesis": "T", "catalysts": "C", "risks": "R", "assumptions": base}
     assert api.put("/api/companies/AAA/notes", json=notes).json()["updated"]

@@ -66,13 +66,15 @@ function ranges({ valuation, comps, rating, street }: Company): Range[] {
       high: street.target_high,
     });
   }
-  const own = rating?.reason === null ? rating.methods.find((method) => method.name === "Its own history") : undefined;
+  const own = rating?.reason === null ? rating.methods.find((method) => method.name.startsWith("Its usual")) : undefined;
   if (own) {
     const { name, value } = own;
-    rows.push({ name, detail: "At its usual multiple, in 12 months", low: value, middle: value, high: value });
+    rows.push({ name, detail: "Back towards what investors usually pay for it, in 12 months", low: value, middle: value, high: value });
   }
-  if (valuation.reason === null) {
-    const of = (name: string) => valuation.scenarios.find((s) => s.name === name)?.per_share ?? 0;
+  const of = (name: string) =>
+    valuation.reason === null ? (valuation.scenarios.find((s) => s.name === name)?.per_share ?? 0) : 0;
+  // Below zero the model says nothing about the shares, and more growth only makes it worse.
+  if (of("base") > 0) {
     rows.push({
       name: "Cash flow model",
       detail: "Bear, base and bull case",

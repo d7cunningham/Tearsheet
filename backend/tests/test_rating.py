@@ -47,7 +47,7 @@ def test_target_by_hand() -> None:
     assert similar.value == pytest.approx(100 * 1.08)
     assert "forward P/E of 15.0x and EV/EBITDA" in similar.detail
     assert cash.value == pytest.approx(108)
-    fair = 0.60 * 150 + 0.15 * 108 + 0.25 * 108
+    fair = (0.40 * 150 + 0.15 * 108 + 0.25 * 108) / 0.80  # Without any opinions.
     assert target.fair_value == pytest.approx(fair)
     # Half of the way from where the price would be anyway.
     assert target.price == pytest.approx((108 + fair) / 2)
@@ -57,12 +57,47 @@ def test_target_by_hand() -> None:
 def test_missing_methods_pass_their_weight_on() -> None:
     target = set_target(replace(INPUTS, cash_flow_value=None), CHEAP)
     assert target is not None
-    assert [method.weight for method in target.methods] == pytest.approx([0.8, 0.2])
+    assert [method.weight for method in target.methods] == pytest.approx([0.40 / 0.55, 0.15 / 0.55])
     # One that says the shares are worth less than nothing isn't used either.
     negative = set_target(replace(INPUTS, cash_flow_value=-20.0), CHEAP)
     assert negative == target
     nothing = replace(INPUTS, cash_flow_value=None, comps={"implied": []}, peers=[])
     assert set_target(nothing, None) is None
+
+
+def test_opinions_count_a_little() -> None:
+    street = {**(INPUTS.street or {}), "target": 140.0, "analysts": 12}
+    inputs = replace(INPUTS, street=street, news=75.0)
+    target = set_target(inputs, CHEAP)
+    assert target is not None
+    assert [m.weight for m in target.methods] == pytest.approx([0.40, 0.15, 0.25, 0.15, 0.05])
+    analysts, news = target.methods[3:]
+    assert analysts.value == 140
+    assert news.value == pytest.approx(108 * 1.1)  # Halfway from neutral to the best score.
+    fair = 0.40 * 150 + 0.15 * 108 + 0.25 * 108 + 0.15 * 140 + 0.05 * 108 * 1.1
+    assert target.fair_value == pytest.approx(fair)
+
+    # Opinions don't take over the weight of a valuation, and aren't enough for a target.
+    bank = set_target(replace(inputs, cash_flow_value=None), CHEAP)
+    assert bank is not None
+    assert [m.weight for m in bank.methods[2:]] == pytest.approx([0.15, 0.05])
+    assert sum(m.weight for m in bank.methods) == pytest.approx(1)
+    nothing = replace(inputs, cash_flow_value=None, comps={"implied": []}, peers=[])
+    assert set_target(nothing, None) is None
+    # Two analysts aren't a consensus.
+    few = set_target(replace(inputs, street=street | {"analysts": 2}), CHEAP)
+    assert few is not None
+    assert [m.name for m in few.methods[3:]] == ["News sentiment"]
+
+
+@pytest.mark.parametrize(("usual", "reached"), [(29.0, 29.0), (80.0, 30.0), (4.0, 10.0)])
+def test_multiple_moves_back_by_half_at_most(usual: float, reached: float) -> None:
+    target = set_target(INPUTS, OwnMultiples("P/E", now=20.0, usual=usual))
+    assert target is not None
+    own = target.methods[0]
+    assert own.value == pytest.approx(100 * reached / 20 * 1.2)
+    assert ("limit" in own.detail) == (usual != reached)
+    assert f"median of {usual:.1f}x" in own.detail
 
 
 def test_without_forecasts_past_growth_is_used_within_limits() -> None:

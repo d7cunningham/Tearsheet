@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from tearsheet.data.cache import Cache
-from tearsheet.data.newsreader import Reading
+from tearsheet.data.claude import Reading
 from tearsheet.data.reddit import mentions_of
 from tearsheet.research.financials import ratio
 

@@ -2,7 +2,8 @@
 
 Seven components are scored from 0 to 100 and averaged with fixed weights. 50 is what a typical
 similar company would get, and the rating follows from the total. The weights are a judgement, set
-before looking at any result, and haven't been tested on the past.
+before looking at any result. Tests on the past found none that are reliably better
+(docs/decisions/0012-rating-simulations.md).
 """
 
 from collections.abc import Mapping, Sequence
@@ -60,7 +61,7 @@ _STREET: tuple[tuple[str, str, str, Format, str], ...] = (
 
 # Without at least this much of the weight, too little is known for a rating.
 _LEAST_KNOWN = 0.6
-_POINTS_PER_RETURN = 200
+POINTS_PER_RETURN = 200
 
 
 def compare_with_peers(
@@ -123,7 +124,7 @@ def rate(
     expected = target.price / price - 1 + dividend_yield
     values, places, parts = compare_with_peers(cache, list(prices), prices, finance, today)
     parts[VALUATION] = float(
-        np.clip(50 + _POINTS_PER_RETURN * (expected - cost_of_equity), 0.0, 100.0)
+        np.clip(50 + POINTS_PER_RETURN * (expected - cost_of_equity), 0.0, 100.0)
     )
     parts[NEWS] = news
     known = {part.name: part.weight for part in PARTS if parts[part.name] is not None}

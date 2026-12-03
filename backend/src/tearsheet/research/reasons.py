@@ -91,14 +91,14 @@ def _pick(
 def show(measure: Measure, value: float) -> str:
     """Format a measure's value."""
     if measure.format == "times":
-        text = f"{value:.1f}x"
+        text = f"{value:z.1f}x"
     elif measure.format == "number":
-        text = f"{value:.1f}"
+        text = f"{value:z.1f}"
     elif measure.format == "points":
-        text = f"{100 * value:+.1f} points"
+        text = f"{100 * value:+z.1f} points"
     else:
         signed = measure.name.endswith("_change") or "growth" in measure.name
-        text = f"{value:+.1%}" if signed else f"{value:.1%}"
+        text = f"{value:+z.1%}" if signed else f"{value:z.1%}"
     return _typeset(text)
 
 

@@ -424,8 +424,11 @@ export interface Multiples {
   operating_margin: number | null;
 }
 
-/** Everything is a fraction. The last three are of revenue. */
+/** Everything is a fraction, except for the exit multiple. */
 export interface Assumptions {
+  first_growth: number;
+  second_growth: number;
+  /** In years three to five. */
   growth: number;
   terminal_growth: number;
   margin: number;
@@ -434,6 +437,7 @@ export interface Assumptions {
   capex: number;
   depreciation: number;
   working_capital: number;
+  exit_multiple: number;
 }
 
 export interface ForecastYear {
@@ -452,7 +456,11 @@ export interface ModelResult {
   assumptions: Assumptions;
   result: {
     years: ForecastYear[];
+    /** The average of the two after it, as of today. */
     terminal_value: number;
+    by_growth: number;
+    by_multiple: number | null;
+    implied_multiple: number | null;
     enterprise_value: number;
     equity_value: number;
     per_share: number;
@@ -475,6 +483,8 @@ export interface CashFlowModel extends ModelResult {
     wacc: number;
   };
   start: { revenue: number; margin: number; net_claims: number; shares: number };
+  /** Whether growth is from analysts, and the median multiple of similar companies if there is one. */
+  sources: { growth: boolean; multiple: number | null };
   scenarios: { name: "bear" | "base" | "bull"; assumptions: Assumptions; per_share: number }[];
 }
 
@@ -549,6 +559,13 @@ export interface CompanyNotes {
   risks: string;
   assumptions: Assumptions | null;
   updated: string | null;
+}
+
+/** Sentences that Claude wrote and that agree with the report. */
+export interface Explanation {
+  reason: null;
+  rating: string[];
+  valuation: string[];
 }
 
 export interface Company {
@@ -632,6 +649,8 @@ export interface Company {
   rating: Rating | { reason: string } | null;
   street: Street | null;
   sentiment: Sentiment | { reason: string } | null;
+  /** Null without a key for Claude, without a rating, and in reports from before it existed. */
+  explanation: Explanation | { reason: string } | null;
 }
 
 export class ApiError extends Error {
@@ -719,6 +738,9 @@ export const fetchJob = (job: string) => get<Job>(`/api/runs/${id(job)}`);
 export const cancelJob = (job: string) => send<Job>("DELETE", `/api/runs/${id(job)}`);
 
 export const fetchData = (signal?: AbortSignal) => get<DataList>("/api/data", signal);
+
+/** The report as an Excel workbook. */
+export const workbookLink = (ticker: string) => `/api/companies/${encodeURIComponent(ticker)}/workbook`;
 
 export const startDownload = (tickers: string[]) => send<Job>("POST", "/api/data", { tickers });
 

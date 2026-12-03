@@ -189,6 +189,21 @@ def test_total_revenue_is_preferred_over_contract_revenue() -> None:
     assert value(source, "revenue", "2023-03-01") == 100
 
 
+def test_sales_of_a_joint_venture_are_not_the_total() -> None:
+    contract = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    taxed = "RevenueFromContractWithCustomerIncludingAssessedTax"
+    year = ("USD", "2023-01-01", "2023-12-31")
+    source = company(
+        ("Revenues", *year, 20, "2024-02-15"),
+        (contract, *year, 190, "2024-02-15"),
+        (taxed, *year, 500, "2024-02-15"),  # Taxes can be most of it.
+        ("Revenues", *year, 80, "2025-02-15"),  # Restated after a sale of a division.
+    )
+    assert value(source, "revenue", "2024-03-01") == 190
+    assert [v.value for v in source.annual("revenue", date(2024, 3, 1))] == [190]
+    assert value(source, "revenue", "2025-03-01") == 80
+
+
 def test_annual_history_changes_as_reports_arrive() -> None:
     source = company(*HISTORY, income("2022-01-01", "2022-12-31", 95, "2024-02-15"))
     assert [v.value for v in source.annual("net_income", date(2023, 6, 1))] == [100]

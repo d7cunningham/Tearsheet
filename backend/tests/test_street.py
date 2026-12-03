@@ -13,8 +13,8 @@ import pytest
 
 from tearsheet.data import street
 from tearsheet.data.cache import Cache
+from tearsheet.data.claude import Claude
 from tearsheet.data.errors import ProviderError
-from tearsheet.data.newsreader import NewsReader
 from tearsheet.data.reddit import mentions_of, update_mentions
 from tearsheet.research.opinion import (
     NEWS,
@@ -186,7 +186,7 @@ def test_reddit_mentions(tmp_path: Path) -> None:
     assert mentions_of(cache, "AAA") is not None
 
 
-# The AI reading
+# Claude
 
 HEADLINES = [
     {"title": f"Headline {n}", "summary": "More.", "source": "Wire", "day": "2026-03-01"}
@@ -208,10 +208,19 @@ READING = {
 }
 
 
-def reader(
+REASONS = {
+    "rating": [{"subject": "Price", "effect": "raises", "text": "It is simple."}],
+    "valuation": [],
+}
+
+
+def fake_claude(
     answer: dict[str, Any] | str = READING, stop: str = "end_turn", status: int = 200
-) -> tuple[NewsReader, list[httpx2.Request]]:
-    """A reader in front of a fake Anthropic, and the requests it makes."""
+) -> tuple[Claude, list[httpx2.Request]]:
+    """Claude in front of a fake Anthropic, and the requests it makes.
+
+    `answer` is for the news. The reasons are always the same.
+    """
     requests: list[httpx2.Request] = []
 
     def serve(request: httpx2.Request) -> httpx2.Response:
@@ -219,7 +228,9 @@ def reader(
         if status != 200:
             error = {"type": "error", "error": {"type": "x", "message": "No."}}
             return httpx2.Response(status, json=error, headers={"x-should-retry": "false"})
-        text = answer if isinstance(answer, str) else json.dumps(answer)
+        news = "recent news" in json.loads(request.content)["system"]
+        found = answer if news else REASONS
+        text = found if isinstance(found, str) else json.dumps(found)
         return httpx2.Response(
             200,
             json={
@@ -235,12 +246,12 @@ def reader(
         )
 
     client = anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(serve))
-    return NewsReader("test-key", "claude-test", client), requests
+    return Claude("test-key", "claude-test", client), requests
 
 
 def test_the_news_is_sent_as_numbered_items() -> None:
-    claude, requests = reader()
-    reading = claude.read("Example Inc", "AAA", HEADLINES)
+    claude, requests = fake_claude()
+    reading = claude.read_news("Example Inc", "AAA", HEADLINES)
     assert reading.model_dump() == READING
     (request,) = requests
     body = json.loads(request.content)
@@ -262,15 +273,15 @@ def test_the_news_is_sent_as_numbered_items() -> None:
     ],
 )
 def test_problems_with_the_reading(changes: dict[str, Any], problem: str) -> None:
-    claude, _ = reader(**changes)
+    claude, _ = fake_claude(**changes)
     with pytest.raises(ProviderError, match=problem):
-        claude.read("Example Inc", "AAA", HEADLINES)
+        claude.read_news("Example Inc", "AAA", HEADLINES)
 
 
 def stored(tmp_path: Path, reading: dict[str, Any]) -> Cache:
     cache = Cache(tmp_path)
-    claude, _ = reader(reading)
-    found = claude.read("Example Inc", "AAA", HEADLINES)
+    claude, _ = fake_claude(reading)
+    found = claude.read_news("Example Inc", "AAA", HEADLINES)
     store_reading(cache, "AAA", HEADLINES, found, claude.model, "2026-03-02T10:00:00+00:00")
     return cache
 

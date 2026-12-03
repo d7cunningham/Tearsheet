@@ -19,9 +19,62 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 10 | Sentiment | Done, 2026-12-03 |
 | 11 | Investibility score, and a backtest of it | Done, 2026-12-03 |
 | – | Redesign around the two main features | Done, 2026-12-03 |
-| 12 | Sector reports and export | Not started |
-| 13 | AI context section (optional) | Partly done: news sentiment |
+| 12 | Sector reports and export | Partly done: Excel export of company reports |
+| 13 | AI context section (optional) | Done: news sentiment, reasons for the rating and target |
 | 14 | Polish and research write-ups | Not started |
+
+## Written reasons and more accurate financials (2026-12-03)
+
+### Added
+- **Reasons for the rating and the price target,** written by AI on the Report tab and in the Excel summary. Claude Haiku 5.5 gets only
+  the report's own figures. Code then removes any sentence that names a wrong number, gets a direction wrong or sounds like
+  advice. It costs about $0.0005 to $0.0015, and nothing if the report hasn't changed. Without an API key the report works as before.
+- The Price target table now shows every step from the methods to fair value to the 12-month target.
+
+- **A large simulation of the rating,** with 63,984 past ratings from 2012 to 2024 and 5,000 sets of weights. The rating didn't predict
+  returns, and no other weights did reliably better, so nothing was changed. The [note](docs/decisions/0012-rating-simulations.md) has the
+  results. Analysts and news have no free history and couldn't be tested.
+
+### Changed
+- The app now says that the rating was tested and didn't predict returns. It used to say that it was untested.
+- "Its own history" is now called **"Its usual 5-year P/E"** (or P/S). Older reports show the new name too.
+
+### Fixed
+- **Revenue was far too low for some years of some companies.** They file the sales of a joint venture under the same tag as the
+  total, so General Mills had $2 billion instead of $20 billion. Its cash flow value was 28 times its price.
+- **Impairments were added back twice** for companies that report them together with restructuring. This made the cash
+  flow value too high.
+- A cash flow value below zero is no longer drawn as an estimate of what a share is worth.
+- Figures that round to zero are no longer shown as "−0.0%".
+
+Refresh existing reports to get these changes.
+
+## Better cash flow model and Excel export (2026-12-03)
+
+### Added
+- **Export to Excel** on every company report, with up to 12 sheets and live formulas. Changing a case or an assumption changes the
+  value, the price target and the rating.
+- The cash flow model has three new assumptions: growth in year 1, growth in year 2 and the exit multiple.
+
+### Changed
+- **The cash flow model was too low and works differently now.** It uses analysts' forecasts for two years, margins before one-off
+  charges, mid-year discounting, an exit multiple next to the perpetuity, and a lower equity premium (4.5%, was 5%).
+  The [design notes](docs/decisions/0008-company-reports.md) list every change and the reason.
+- The return that investors require is lower too, because of the premium. This moves targets and ratings slightly.
+- Brighter gold, with a glow on the main buttons.
+
+### Fixed
+- Investment that a company reports under an unusual name counted as zero, which made Verizon and NextEra look too valuable.
+- One-off charges and the cost of past acquisitions counted as if they came back every year.
+
+### Verified
+- Over 118 companies, the middle value went from 72% to 92% of the share price, and those within 30% of it from 37% to 49%.
+- An independent program calculated every formula in six exported reports again, and all 2,003 results matched. In the bear,
+  base and bull cases, Excel and the app gave the same value.
+- **Not verified:** the file in Microsoft Excel itself (only in the Mac's preview), and whether the new model predicts prices.
+
+### Good to know
+- Reports from before this show a note instead of the cash flow model until you press **Refresh**. Your own saved case is kept.
 
 ## Cheaper AI and a sharper look (2026-12-03)
 
@@ -36,9 +89,10 @@ What was added in each phase, newest first. The reasons behind major choices are
   already counts elsewhere.
 - **Text is larger and grows with the screen,** and short pages fill it.
 - **Look:** hard edges, see-through tiles, and gradients in charts and bars. Scores are green from 60 and red up to 40.
-- The neon yellow is now a yellow-gold, which is easier on the eyes. Warnings are more orange, so that the two differ.
-- **Price target weights:** the company's own history now counts 60% (was 35%), the cash flow model 25% (was 30%) and similar
-  companies 15% (was 35%). If one can't be used, the others share its weight. Existing reports need a **Refresh**.
+- The neon yellow is now a gold. Warnings are more orange, so that the two differ.
+- **Price target weights:** the company's own history 40%, cash flow model 25%, similar companies 15%, Wall Street's average
+  target 15% and news sentiment 5%. Before, it was 35%, 30% and 35% without the last two. Existing reports need a **Refresh**.
+- **Limit on own history:** the P/E or P/S can move back towards its usual level by at most half of today's.
 - The rating score is shown with one decimal, since 40.3 and 40 can be different ratings.
 
 ### Fixed
@@ -48,8 +102,8 @@ What was added in each phase, newest first. The reasons behind major choices are
 
 ### Verified
 - The AI reading now works with a real key, on Apple and Crocs.
-- The new target weights on 14 stored reports: 10 targets moved closer to Wall Street's and 4 further away (Etsy, Netflix,
-  Nvidia and Uber). Targets for companies that used to be valued much higher can now be very high.
+- The new target was worked out for 14 stored reports. Without the limit, Etsy's would be $167 and Nvidia's $325. Now they are
+  about $98 and $220, against $98 and $239 from Wall Street.
 - **Not verified:** whether the new weights predict prices better. They are a judgement.
 
 ## Redesign: two main features (2026-12-03)

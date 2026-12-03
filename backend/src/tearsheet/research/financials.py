@@ -94,7 +94,11 @@ _ITEMS = {
 
 
 # Used only to fill gaps.
-_PARTS = {"_depreciation": "depreciation", "_amortization": "amortization_of_intangibles"}
+_PARTS = {
+    "_depreciation": "depreciation",
+    "_amortization": "amortization_of_intangibles",
+    "_charges": "restructuring_and_impairments",
+}
 
 
 _NOTABLE_INTEREST, _HIGHEST_RATE = 0.004, 0.15
@@ -116,6 +120,8 @@ class Financials:
     minority_interest: float
     preferred_stock: float
     working_capital: float | None
+    amortization: float | None
+    """Of intangible assets over the trailing twelve months."""
 
     @property
     def net_claims(self) -> float:
@@ -184,6 +190,7 @@ def load_financials(cache: Cache, ticker: str, as_of: date) -> Financials:
         minority_interest=_value(company, "minority_interest", as_of),
         preferred_stock=_value(company, "preferred_stock", as_of),
         working_capital=_working_capital(company, as_of),
+        amortization=value.value if (value := current["_amortization"]) else None,
     )
 
 
@@ -233,6 +240,9 @@ def _year(end: date, values: dict[str, float | None]) -> Year:
         filled["depreciation"] = values["_depreciation"] + (values["_amortization"] or 0.0)
     if filled["operating_income"] is None:
         filled["operating_income"] = add(filled["pretax_income"], filled["interest_expense"] or 0.0)
+    if filled["restructuring"] is None and values["_charges"] is not None:
+        # Impairments are in there too, and would otherwise count twice.
+        filled["restructuring"] = max(values["_charges"] - (filled["impairments"] or 0.0), 0.0)
     return Year(end=end, **filled)
 
 

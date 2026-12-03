@@ -3,19 +3,20 @@
 from dataclasses import asdict
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from tearsheet.api.deps import CurrentSettings, RunningJobs, Space
 from tearsheet.api.runs import JobStatus, turn
+from tearsheet.data.claude import Claude
 from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError
-from tearsheet.data.newsreader import NewsReader
 from tearsheet.data.street import YahooStreet
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.data.yahoo import YahooPrices
 from tearsheet.desk import MOST_PEERS, ResearchDesk, Sources
 from tearsheet.jobs import Job
+from tearsheet.research.workbook import build_workbook, workbook_name
 
 router = APIRouter(prefix="/companies")
 
@@ -35,8 +36,10 @@ class ReportRequest(BaseModel):
 
 
 class ModelAssumptions(BaseModel):
-    """What the cash flow model depends on, as fractions."""
+    """What the cash flow model depends on, as fractions except for the exit multiple."""
 
+    first_growth: float
+    second_growth: float
     growth: float
     terminal_growth: float
     margin: float
@@ -45,6 +48,7 @@ class ModelAssumptions(BaseModel):
     capex: float
     depreciation: float
     working_capital: float
+    exit_multiple: float
 
 
 class NewNotes(BaseModel):
@@ -83,7 +87,7 @@ def build_report(
             prices=YahooPrices(),
             sec=client,
             street=YahooStreet(),
-            reader=NewsReader(key.get_secret_value(), settings.ai_model) if key else None,
+            claude=Claude(key.get_secret_value(), settings.ai_model) if key else None,
             progress=progress,
             cancel=job.cancel,
         )
@@ -98,6 +102,18 @@ def build_report(
 def get_company(ticker: str, space: Space) -> dict[str, Any]:
     """Return one report."""
     return _find(space, ticker).read(ticker)
+
+
+@router.get("/{ticker}/workbook")
+def export_company(ticker: str, space: Space) -> Response:
+    """Return one report as an Excel workbook with working formulas."""
+    report = _find(space, ticker).read(ticker)
+    name = workbook_name(report)
+    return Response(
+        build_workbook(report),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.delete("/{ticker}", status_code=204)
