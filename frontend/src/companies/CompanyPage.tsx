@@ -156,7 +156,7 @@ function CompanyView({ loaded }: { loaded: Company }) {
             <Stat name="12-month target" value={dollars(rating.target)}>
               Estimates {dollars(rating.low)} to {dollars(rating.high)}
             </Stat>
-            <Stat name="Upside" value={signedPercent(rating.upside, 0)} tone={toneOf(rating.upside)}>
+            <Stat name="Upside" value={signedPercent(rating.upside, 0)} tone={toneOf(rating.upside, 0)}>
               {signedPercent(rating.expected_return, 0)} with dividends
             </Stat>
             <Stat name="Rating score" value={decimal(rating.score, 1)}>

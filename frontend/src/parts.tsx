@@ -21,8 +21,14 @@ export function Stat({ name, value, tone, children }: { name: string; value: str
   );
 }
 
-/** The class that colours a figure by its sign. */
-export const toneOf = (value: number | null | undefined) => (value == null || value === 0 ? "" : value < 0 ? "loss" : "gain");
+/**
+ * The class that colours a share by its sign. `digits` is how many decimals of a percentage are shown, so that a
+ * figure that shows as 0% isn't coloured as a gain or a loss.
+ */
+export const toneOf = (value: number | null | undefined, digits = 1) => {
+  const shown = value == null ? 0 : Math.round(value * 100 * 10 ** digits);
+  return shown === 0 ? "" : shown < 0 ? "loss" : "gain";
+};
 
 export function Warnings({ items }: { items: string[] }) {
   if (items.length === 0) return null;

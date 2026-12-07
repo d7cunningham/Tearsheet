@@ -1,41 +1,28 @@
 # Tearsheet
 
-**A backtester for trading ideas and an automated equity research analyst, in one app on your own computer.**
+Tearsheet writes equity research reports on US companies and backtests trading strategies. It runs on your own computer and uses only free data.
 
-I built Tearsheet to solve two problems I kept running into.
+I built it to fix two things that kept slowing me down. The first was researching companies. A first report from a sell-side analyst brings together the filings, a valuation model, comparable companies, Wall Street's views and the news, and it can take weeks to write, even though nearly all of that information is public. I wanted a report like that for any US company, starting from nothing but its ticker.
 
-**Testing a trading idea was harder than having one.** The free tools I tried were slow, or made it easy to fool
-myself: trades that peeked at tomorrow's prices, companies that went bust quietly missing from the data, no trading
-costs, and a great-looking Sharpe ratio that turned out to be luck. I wanted to write a strategy in a few lines of
-Python, run it on decades of prices in seconds, and get an honest answer about whether it would hold up.
+The second was testing trading ideas. The free backtesters I tried were slow, or made it easy to fool myself: trades that could see tomorrow's prices, bankrupt companies quietly missing from the data, no trading costs, and Sharpe ratios that turned out to be luck. I wanted to write a strategy in a few lines of Python, run it over decades of prices in seconds, and find out honestly whether it would hold up.
 
-**Researching a company took too long.** A first report on a company from an analyst pulls together filings, a
-valuation model, comparable companies, Wall Street's views and the news, and it can take weeks. Almost all of
-that information is public. I wanted the same kind of report on any US company from just its ticker.
+The name comes from finance, where a tearsheet is a one-page summary of a strategy or a company.
 
-In finance a tearsheet is a one-page summary of a strategy or a company, and Tearsheet makes both, from free data.
+![The home page, with the backtester and company research side by side](docs/images/home.png)
 
-![The home page, with the backtester on the left and company reports on the right](docs/images/home.png)
+## The research report
+
+Type in a company's name or ticker and you get a note like the ones banks write. It has a rating (Outperform, Peer Perform or Underperform) and a 12-month price target with every step shown. Behind those are a cash flow model you can edit, comparable companies, what Wall Street says, and an analysis of the company's filings and news. The whole report exports to Excel with live formulas.
+
+![A company report: rating, price target and the reasons for them](docs/images/company.png)
 
 ## The backtester
 
-Write a strategy in Python in the browser and run it on real prices. Every backtest:
-- pays realistic trading costs;
-- is checked for luck and overfitting, with a one-line verdict;
-- can be tested once on data it has never seen;
-- can be forward-tested from today.
+You write a strategy in Python in the browser and run it on real prices. Every backtest pays realistic trading costs and is checked for luck and overfitting, with a one-line verdict at the top of the report. When a strategy is finished, you can test it once on recent data it has never seen, then paper-trade it from today.
 
 ![The strategy editor with a finished backtest below the code](docs/images/editor.png)
 
 ![A backtest report: account value against SPY and the validation verdict](docs/images/backtest.png)
-
-## The research report
-
-Enter a company's name or ticker and get a note like a bank's: a rating (Outperform, Peer Perform or Underperform),
-a 12-month price target with every step shown, a cash flow model you can edit, comparable companies, what Wall
-Street says, and an analysis of the company's filings and news. It exports to Excel with live formulas.
-
-![A company report: rating, price target and the reasons for them](docs/images/company.png)
 
 ## Quick start
 
@@ -44,8 +31,17 @@ cp .env.example .env     # add an SEC contact (required for financials) and, opt
 docker compose up --build
 ```
 
-Open <http://localhost:8080>. The Guide tab explains how everything works. Data is downloaded when a page first
-needs it and stored in `storage/`.
+Open <http://localhost:8080>. The Guide tab explains how everything works. Data is downloaded when a page first needs it and stored in `storage/`.
+
+## How the research report works
+
+Each company gets a score from 0 to 100, built from seven components that are each measured against similar companies: valuation, growth, quality, financial health, momentum, analysts and news sentiment. A score of 60 or more is Outperform, and 40 or less is Underperform.
+
+The price target blends five estimates of what a share will be worth in a year: the company's usual multiple, a cash flow model, similar companies' multiples, Wall Street's average target and news sentiment. It then assumes the price closes half of the gap to that value within the year.
+
+Claude Haiku labels recent headlines and writes the short reasons for the rating, and code checks every sentence against the report's figures before it's shown. That costs about $0.002 a report, and reports still work without an API key.
+
+I also tested whether the rating predicts returns. Rebuilt for the S&P 500 from 2012 to 2024, it didn't, and none of [5,000 other sets of weights](docs/decisions/0012-rating-simulations.md) did reliably better. Read it as a structured summary of a company rather than a forecast.
 
 ## How the backtester avoids the usual mistakes
 
@@ -76,20 +72,7 @@ class SectorMomentum(Strategy):
         portfolio.set_weights({ticker: 1 / 3 for ticker in momentum.nlargest(3).index})
 ```
 
-Strategies can import numpy, pandas, SciPy, scikit-learn and CVXPY. [strategies](strategies) has more examples, and
-[porting from QuantConnect](docs/porting-from-quantconnect.md) explains how to bring a strategy across.
-
-## How the research report works
-
-- **Rating.** Seven components are each scored from 0 to 100 against similar companies: valuation, growth, quality,
-  financial health, momentum, analysts and news sentiment. 60 and up is Outperform, and 40 and below is Underperform.
-- **Price target.** It blends the company's usual multiple, a cash flow model, similar companies' multiples, Wall
-  Street's average target and news sentiment. It assumes that half of the gap to that value closes within a year.
-- **AI.** Claude Haiku labels recent headlines and writes short reasons for the rating. Code checks every sentence
-  against the report's figures. It costs about $0.002 a report, and the report works without it.
-- **Honest about its limits.** The rating was rebuilt for the S&P 500 from 2012 to 2024, and it didn't predict returns.
-  None of [5,000 other sets of weights](docs/decisions/0012-rating-simulations.md) did reliably better either. Read it as
-  a structured summary, not a forecast.
+Strategies can import numpy, pandas, SciPy, scikit-learn and CVXPY. [strategies](strategies) has more examples, and [porting from QuantConnect](docs/porting-from-quantconnect.md) explains how to bring a strategy across.
 
 ## Speed
 
@@ -101,8 +84,7 @@ The same strategies in both engines, bar by bar, with the same daily account val
 | Monthly momentum | 50 x 2,520 | 2.56s | 0.020s | 127x |
 | Monthly momentum | 500 x 2,520 | 26.67s | 0.099s | 270x |
 
-These were measured on an Apple M3 Pro, excluding startup. Run
-`make benchmark` to reproduce them, and see the [method](docs/decisions/0004-strategy-report.md#benchmark-method).
+These were measured on an Apple M3 Pro, excluding startup. Run `make benchmark` to reproduce them, and see the [method](docs/decisions/0004-strategy-report.md#benchmark-method).
 
 ## Development
 
@@ -128,11 +110,7 @@ make check   # formatting, linting, types and about 650 tests
 
 - US stocks, daily bars and market orders only.
 - Free data lacks most delisted companies, so some survivorship bias remains.
-- Banks, insurers and property trusts get no cash flow model. Funds, most foreign companies and a few companies with
-  several share classes can't have a report.
-- Strategy code runs in its own process but can still read your files. Only run code you trust, and don't put the
-  app on the internet.
+- Banks, insurers and property trusts get no cash flow model. Funds, most foreign companies and a few companies with several share classes can't have a report.
+- Strategy code runs in its own process but can still read your files. Only run code you trust, and don't put the app on the internet.
 
-Design notes: [data](docs/decisions/0002-data-layer.md), [engine](docs/decisions/0003-backtest-engine.md),
-[validation](docs/decisions/0006-validation.md), [forward tests](docs/decisions/0007-forward-tests.md),
-[company reports](docs/decisions/0008-company-reports.md), [rating](docs/decisions/0011-rating-and-target.md).
+Design notes: [data](docs/decisions/0002-data-layer.md), [engine](docs/decisions/0003-backtest-engine.md), [validation](docs/decisions/0006-validation.md), [forward tests](docs/decisions/0007-forward-tests.md), [company reports](docs/decisions/0008-company-reports.md), [rating](docs/decisions/0011-rating-and-target.md).

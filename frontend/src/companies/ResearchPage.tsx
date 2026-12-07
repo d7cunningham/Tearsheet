@@ -42,7 +42,7 @@ export function ResearchPage() {
                     <td className="quiet">{row.sector}</td>
                     <td className="number">{dollars(row.price, 2)}</td>
                     <td className="number">{row.target === null ? "–" : dollars(row.target)}</td>
-                    <td className={`number ${toneOf(row.upside)}`}>{signedPercent(row.upside, 0)}</td>
+                    <td className={`number ${toneOf(row.upside, 0)}`}>{signedPercent(row.upside, 0)}</td>
                     <td className={`number ${toneOf(row.return_year)}`}>{signedPercent(row.return_year)}</td>
                     <td className="number">{money(row.market_cap)}</td>
                     <td className="number">{times(row.pe)}</td>

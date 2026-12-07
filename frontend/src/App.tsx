@@ -6,6 +6,7 @@ import { CompanyPage } from "./companies/CompanyPage";
 import { CompanySearch } from "./companies/CompanySearch";
 import { ResearchPage } from "./companies/ResearchPage";
 import { DataPage } from "./DataPage";
+import { Glyph } from "./Glyph";
 import { GuidePage } from "./GuidePage";
 import { HomePage } from "./HomePage";
 import { ForwardTestPage } from "./live/ForwardTestPage";
@@ -17,10 +18,9 @@ const EditorPage = lazy(() => import("./editor/EditorPage"));
 
 /** The two main parts, with the addresses that belong to each. */
 const PARTS = [
-  { name: "Backtester", path: "/backtester", also: ["/backtests/", "/strategies/", "/forward/"] },
-  { name: "Research", path: "/research", also: [] },
-  { name: "Guide", path: "/guide", also: [] },
-];
+  { name: "Backtester", path: "/backtester", also: ["/backtests/", "/strategies/", "/forward/"], glyph: "code" },
+  { name: "Research", path: "/research", also: [], glyph: "report" },
+] as const;
 
 /** Pages that existed before, and what replaced them. */
 const MOVED: Record<string, string> = {
@@ -50,14 +50,23 @@ export function App() {
           </svg>
           Tearsheet
         </Link>
-        <nav aria-label="Main">
+        <nav className="parts" aria-label="Main">
           {PARTS.map((part) => (
-            <Link key={part.name} to={part.path} aria-current={isOpen([part.path, ...part.also])}>
+            <Link
+              key={part.name}
+              to={part.path}
+              className={`part part-${part.glyph}`}
+              aria-current={isOpen([part.path, ...part.also])}
+            >
+              <Glyph kind={part.glyph} className="part-glyph" />
               {part.name}
             </Link>
           ))}
         </nav>
         <GoToCompany />
+        <Link to="/guide" aria-current={isOpen(["/guide"])}>
+          Guide
+        </Link>
         <Link to="/data" aria-current={isOpen(["/data"])}>
           Data
         </Link>

@@ -91,7 +91,7 @@ export function TargetSteps({ company, rating }: { company: Company; rating: Rat
             <div className="number">{row.weight === null ? "100%" : percent(row.weight, 0)}</div>
             <div className="number">
               <strong>{dollars(row.value)}</strong>
-              <span className={toneOf(row.value / price - 1)}> {signedPercent(row.value / price - 1, 0)}</span>
+              <span className={toneOf(row.value / price - 1, 0)}> {signedPercent(row.value / price - 1, 0)}</span>
               {row.high > row.low && (
                 <span className="hint">
                   {dollars(row.low)} to {dollars(row.high)}
@@ -122,7 +122,7 @@ export function TargetSteps({ company, rating }: { company: Company; rating: Rat
           <span>Fair value</span>
           <strong>{dollars(rating.fair_value)}</strong>
         </li>
-        <li className={toneOf(rating.upside)}>
+        <li className={toneOf(rating.upside, 0)}>
           <span>12-month target</span>
           <strong>{dollars(rating.target)}</strong>
         </li>

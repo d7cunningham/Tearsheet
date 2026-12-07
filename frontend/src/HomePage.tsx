@@ -1,12 +1,15 @@
 import { Link } from "react-router";
 
+import { Glyph } from "./Glyph";
+
 import { TickerForm } from "./companies/TickerForm";
 
 /** Facts from the README, each checked by a test or a benchmark. */
+// Report times were measured on new companies with live data: 24 to 30 seconds.
 const FACTS = [
-  ["15 digits", "agreement with backtrader on the account value"],
-  ["270×", "faster than backtrader on 500 stocks"],
-  ["2,000", "resampled histories checked for every backtest"],
+  ["< 1 min", "for a full research report on any US company"],
+  ["Up to 5", "valuation methods behind each price target, with every step shown"],
+  ["270×", "faster backtests than backtrader, on 500 stocks"],
 ] as const;
 
 /** The two things this app does. Past work is on each tool's own page. */
@@ -67,21 +70,3 @@ export function HomePage() {
 }
 
 /** A large faint drawing in the corner of each tool. */
-function Glyph({ kind }: { kind: "code" | "report" }) {
-  return (
-    <svg className="glyph" viewBox="0 0 120 120" aria-hidden="true">
-      {kind === "code" ? (
-        <>
-          <path d="M38 30L10 60l28 30M82 30l28 30-28 30" />
-          <path className="rise" d="M40 76l12-12 10 8 18-22" />
-        </>
-      ) : (
-        <>
-          <rect x="24" y="14" width="72" height="92" rx="4" />
-          <path d="M38 36h44M38 50h44M38 64h26" />
-          <path className="rise" d="M38 92l12-10 10 6 22-18" />
-        </>
-      )}
-    </svg>
-  );
-}

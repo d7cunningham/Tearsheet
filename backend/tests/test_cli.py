@@ -41,7 +41,7 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Cache]:
     monkeypatch.delenv("TEARSHEET_SEC_USER_AGENT", raising=False)
     get_settings.cache_clear()
     cache = Cache(tmp_path)
-    for ticker, growth in (("AAA", 0.001), ("BBB", 0.0)):
+    for ticker, growth in (("AAA", 0.001), ("BBB", 0.0), ("SPY", 0.0005)):
         closes = (100 * np.exp(growth * np.arange(200))).tolist()
         cache.write_prices(ticker, price_frame(closes))
     cache.write_companies({"AAA": 1, "BBB": 2})
@@ -172,6 +172,15 @@ def test_backtest_warns_about_missing_financials(
     assert "No financials on many trading days for BBB (100%)." in capsys.readouterr().out
 
 
+def test_a_comparison_that_isnt_downloaded_is_asked_for(
+    cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "cheap.py"
+    path.write_text(STRATEGY, encoding="utf-8")
+    assert main(["backtest", str(path), "--benchmark", "RSP"]) == 1
+    assert "The comparison, RSP, isn't downloaded yet" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("start", "bars", "reason"),
     [("2024-06-03", 200, "only start on 2024-06-03"), ("2024-01-01", 150, "end on 2024-07-26")],
@@ -184,6 +193,7 @@ def test_partial_benchmark_is_left_out(
     bars: int,
     reason: str,
 ) -> None:
+    (tmp_path / "prices" / "SPY.parquet").unlink()  # The fixture's full history.
     cache.write_prices("SPY", price_frame([10.0] * bars, start=start))
     path = tmp_path / "cheap.py"
     path.write_text(STRATEGY, encoding="utf-8")

@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import EditorPage from "./EditorPage";
+import { RunSettings } from "./RunSettings";
 import { DEFAULTS, toRequest } from "./settings";
 import { className, fileName } from "./templates";
 
@@ -167,6 +168,20 @@ test.each([
   { start: "2020-01-01", end: "2019-01-01" },
 ])("explains a bad setting: %o", (bad) => {
   expect(typeof toRequest({ ...DEFAULTS, ...bad }, "x")).toBe("string");
+});
+
+test("keeps the rarely changed settings folded away, and says when they differ", () => {
+  const onChange = vi.fn();
+  const { container, rerender } = render(<RunSettings form={DEFAULTS} onChange={onChange} />);
+  const advanced = container.querySelector("details") as HTMLDetailsElement;
+  expect(advanced.open).toBe(false);
+  expect(screen.getByLabelText("Compare with")).toBeTruthy();
+
+  rerender(<RunSettings form={{ ...DEFAULTS, leverage: "2", spread: "5", benchmark: "RSP" }} onChange={onChange} />);
+  expect(screen.getByText("2 changed from the defaults")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Use the defaults" }));
+  // Only the folded settings go back; the comparison stays as chosen.
+  expect(onChange).toHaveBeenCalledWith({ ...DEFAULTS, benchmark: "RSP" });
 });
 
 test("makes valid file and class names", () => {

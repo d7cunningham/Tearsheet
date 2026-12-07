@@ -193,6 +193,10 @@ def test_errors_point_at_the_line(client: TestClient) -> None:
 def test_missing_data_is_listed_for_download(client: TestClient) -> None:
     job = run(client, source=SOURCE.replace('["AAA"]', '["AAA", "NEW", "brk.b"]'))
     assert job["missing_tickers"] == ["NEW", "BRK-B"]
+    # A comparison that isn't downloaded is fetched with the rest, instead of being dropped.
+    job = run(client, source=SOURCE.replace('["AAA"]', '["AAA", "NEW"]'), benchmark="RSP")
+    assert job["missing_tickers"] == ["NEW", "RSP"]
+    assert run(client, benchmark="rsp")["missing_tickers"] == ["RSP"]
 
 
 @pytest.mark.parametrize(

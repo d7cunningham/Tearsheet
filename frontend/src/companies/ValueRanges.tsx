@@ -39,7 +39,7 @@ export function ValueRanges({ company }: { company: Company }) {
             <div className="number">
               <strong>{dollars(row.middle)}</strong>
               {row.name !== PRICE && (
-                <span className={toneOf(row.middle / price - 1)}> {signedPercent(row.middle / price - 1, 0)}</span>
+                <span className={toneOf(row.middle / price - 1, 0)}> {signedPercent(row.middle / price - 1, 0)}</span>
               )}
               {row.high > row.low && (
                 <span className="hint">

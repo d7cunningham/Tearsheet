@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import type { ForwardSummary, Metrics, OutOfSample, Report, Result, Robustness } from "../api";
 import { BacktesterPage } from "../backtester/BacktesterPage";
+import { toneOf } from "../parts";
 import { findForward, judge, ReportPage } from "./ReportPage";
 import { describeParameters } from "./Robustness";
 
@@ -301,4 +302,9 @@ test("the form for a new strategy opens on request", async () => {
   fireEvent.click(screen.getByRole("button", { name: "New strategy" }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Bond Switch" } });
   expect(screen.getByText("Saved as strategies/bond_switch.py")).toBeTruthy();
+});
+
+test("a figure is only coloured when it doesn't show as zero", () => {
+  expect([toneOf(0.004, 0), toneOf(0.006, 0), toneOf(-0.006, 0)]).toEqual(["", "gain", "loss"]);
+  expect([toneOf(0.0004), toneOf(0.0006), toneOf(null)]).toEqual(["", "gain", ""]);
 });

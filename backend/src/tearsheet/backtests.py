@@ -15,7 +15,7 @@ import pandas as pd
 from tearsheet.analytics.report import Benchmark, build_report
 from tearsheet.analytics.validation import excess_returns, sharpe_stats
 from tearsheet.data.cache import Cache
-from tearsheet.data.errors import DataError
+from tearsheet.data.errors import DataError, NotCachedError
 from tearsheet.data.factors import risk_free_rate
 from tearsheet.data.loader import MEMBER, expand_universe, load_market
 from tearsheet.data.tickers import normalise_ticker
@@ -142,7 +142,19 @@ def prepare(space: Workspace, request: Request, limits: Limits | None = None) ->
     tickers, items, start, notes = expand_universe(
         space.cache, info.universe, info.fundamentals, start, end
     )
-    market = load_market(space.cache, tickers, start, end, info.warmup, items)
+    # The comparison is downloaded along with the strategy's own data, so that it isn't dropped.
+    benchmark = normalise_ticker(request.benchmark)
+    unseen = [] if space.cache.has_prices(benchmark) else [benchmark]
+    try:
+        market = load_market(space.cache, tickers, start, end, info.warmup, items)
+    except NotCachedError as error:
+        raise NotCachedError(str(error), [*error.tickers, *unseen]) from error
+    if unseen:
+        raise NotCachedError(
+            f"The comparison, {benchmark}, isn't downloaded yet. "
+            f"Run: make data TICKERS={benchmark}",
+            unseen,
+        )
     if request.holdout and market.dates[market.first_bar] > np.datetime64(lock + timedelta(days=7)):
         notes.append("Trading started late because some history was missing.")
     notes += [*_out_of_date(space.cache, market, end), *_missing_fundamentals(market)]
@@ -157,15 +169,18 @@ def load_benchmark(cache: Cache, name: str, curve: pd.Series) -> tuple[Benchmark
     """
     ticker = normalise_ticker(name)
     if not cache.has_prices(ticker):
-        return None, [f"No {ticker} comparison. Run: make data TICKERS={ticker}"]
+        return None, [f"No {ticker} comparison, as its prices aren't downloaded."]
     market = load_market(cache, [ticker])
     dates = pd.DatetimeIndex(market.dates)
     if dates[0] > curve.index[0]:
-        return None, [f"No {ticker} comparison, as its prices only start on {dates[0].date()}."]
+        return None, [
+            f"No {ticker} comparison, as its prices only start on {dates[0].date()}. Start the "
+            f"backtest on or after that day to compare with it."
+        ]
     if dates[-1] < curve.index[-1]:
         return None, [
-            f"No {ticker} comparison, as its prices end on {dates[-1].date()}. "
-            f"Run: make data TICKERS={ticker}"
+            f"No {ticker} comparison, as its prices end on {dates[-1].date()}. Refresh them on "
+            f"the Data page, or run: make data TICKERS={ticker}"
         ]
     values = (market.last_close * market.return_factor)[:, 0]
     return Benchmark(ticker, pd.Series(values, index=dates)), []
