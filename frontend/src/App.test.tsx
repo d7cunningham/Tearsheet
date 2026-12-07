@@ -113,39 +113,36 @@ test.each([
 test("shows a full report", async () => {
   open("/backtests/abc", { "/api/reports/abc": FULL });
   expect(await screen.findByText("$150,000")).toBeTruthy();
-  for (const text of ["GONE has no prices", "−$1,234", "move to 100.0% of the account", "Beta to SPY"]) {
+  for (const text of ["GONE has no prices", "Beta to SPY"]) {
     expect(screen.getByText(text)).toBeTruthy();
   }
-  expect(screen.getByText(/too uncertain to tell apart from zero/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Log" }));
   expect(screen.getByText("Account value over time (log)")).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "Performance" }));
+  expect(await screen.findByText(/too uncertain to tell apart from zero/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "Trades" }));
+  for (const text of ["−$1,234", "move to 100.0% of the account"]) {
+    expect(await screen.findByText(text)).toBeTruthy();
+  }
 });
 
 test("copes with a report that has no benchmark, factors or trades", async () => {
-  open("/backtests/abc", { "/api/reports/abc": REPORT });
+  open("/backtests/abc/trades", { "/api/reports/abc": REPORT });
   expect(await screen.findByText("No trades were made.")).toBeTruthy();
   expect(screen.getByText("None closed")).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "Summary" }));
+  expect(await screen.findByText("Account value over time")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Warnings" })).toBeNull();
 });
 
-test("the start page has both parts with their latest results", async () => {
-  open("/", {
-    "/api/results": [{ id: "a", name: "MyIdea", created: "2026-12-01", annual_return: 0.1, sharpe: 0.6 }],
-    "/api/companies": [
-      { ticker: "OLD", name: "Old Inc", created: "2026-01-01", price: 10, rating: null, target: null, upside: null },
-      { ticker: "AAA", name: "Example", created: "2026-12-01", price: 10, rating: "Outperform", target: 12, upside: 0.2 },
-    ],
-  });
-  expect((await screen.findByRole("link", { name: "MyIdea" })).getAttribute("href")).toBe("/backtests/a");
-  const [, newest, oldest] = (await screen.findByText("Example")).closest("table")?.rows ?? [];
-  expect([...(newest?.cells ?? [])].map((cell) => cell.textContent)).toEqual([
-    "AAA Example",
-    "Outperform",
-    "$10.00",
-    "$12",
-    "+20%",
-  ]);
-  expect(oldest?.cells[1]?.textContent).toBe("Not rated"); // Made before there were ratings.
+test("the start page offers both tools and explains how they work", async () => {
+  open("/");
+  expect(screen.getByRole("heading", { level: 2, name: "Algorithm backtester" })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: "Equity research report" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open the backtester" }).getAttribute("href")).toBe("/backtester");
+  fireEvent.click(screen.getByRole("link", { name: "How it works →" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "How Tearsheet works" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Guide", current: "page" })).toBeTruthy();
 });
 
 test.each([

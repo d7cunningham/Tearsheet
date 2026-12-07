@@ -226,10 +226,15 @@ class Portfolio:
 
     def _check_gross(self, weights: Any) -> None:  # noqa: ANN401
         gross = sum(abs(w) for w in weights)
-        if gross > self._max_leverage + 1e-9:
+        # Optimizers such as CVXPY return weights that add up to 1 only to about six digits.
+        if gross > self._max_leverage * (1 + _ROUNDING):
             raise StrategyError(
                 f"Target weights add up to {gross:.4f}, above max_leverage {self._max_leverage}"
             )
+
+
+_ROUNDING = 1e-6
+"""How far target weights may go over max_leverage, so a solver's rounding isn't an error."""
 
 
 def _number(value: float, ticker: str) -> float:

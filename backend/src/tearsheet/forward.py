@@ -26,7 +26,8 @@ from tearsheet.analytics.metrics import TRADING_DAYS
 from tearsheet.analytics.report import build_report, to_json
 from tearsheet.backtests import Workspace, load_benchmark
 from tearsheet.data.errors import DataError
-from tearsheet.data.loader import load_market
+from tearsheet.data.loader import INDEX, expand_universe, load_market
+from tearsheet.data.membership import MEMBERS
 from tearsheet.data.prices import NEW_YORK
 from tearsheet.engine.config import BacktestConfig
 from tearsheet.engine.errors import EngineError
@@ -123,9 +124,13 @@ class ForwardTests:
     def tickers_for(self, reports: ReportStore, report_id: str) -> list[str]:
         """Return the tickers that testing the strategy behind a report needs."""
         report = _read_report(reports, report_id)
-        return list(
-            dict.fromkeys([*describe_strategy(report["source"]).universe, _benchmark(report)])
-        )
+        universe = list(describe_strategy(report["source"]).universe)
+        if INDEX in universe:
+            universe.remove(INDEX)
+            if self._space.cache.has_frame(MEMBERS):
+                members = self._space.cache.read_frame(MEMBERS)
+                universe += members.loc[members["end"].isna(), "ticker"].tolist()
+        return list(dict.fromkeys([*universe, _benchmark(report)]))
 
     def deploy(self, reports: ReportStore, report_id: str, now: datetime) -> str:
         """Freeze the strategy behind a saved report and start testing it. Returns the ID."""
@@ -136,9 +141,11 @@ class ForwardTests:
             if test.active and test.start["version"] == version:
                 raise ForwardError("This exact strategy is already being forward-tested")
         info = describe_strategy(source)
-        market = load_market(
-            self._space.cache, info.universe, None, None, info.warmup, info.fundamentals
+        # Today's members are frozen with the strategy, so later changes to the index are missed.
+        tickers, items, _, _ = expand_universe(
+            self._space.cache, info.universe, info.fundamentals, None, None
         )
+        market = load_market(self._space.cache, tickers, None, None, info.warmup, items)
         latest = market.dates[-1].astype(object)
         if now.astimezone(NEW_YORK).date() - latest > _STALE:
             raise ForwardError(f"The latest prices are from {latest}. Update the data first")
@@ -156,9 +163,9 @@ class ForwardTests:
                 code=hashlib.sha256(source.encode()).hexdigest(),
                 version=version,
                 settings=settings,
-                universe=list(info.universe),
+                universe=tickers,
                 warmup=info.warmup,
-                fundamentals=list(info.fundamentals),
+                fundamentals=items,
                 benchmark=_benchmark(report),
                 first_day=latest.isoformat(),
                 expected={

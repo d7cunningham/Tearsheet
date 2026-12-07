@@ -159,13 +159,17 @@ def test_broken_strategy_exits_cleanly(
 def test_backtest_warns_about_missing_financials(
     cache: Cache, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    facts = cache.read_facts(2, ["NetIncomeLoss", "EntityCommonStockSharesOutstanding"])
-    cache.write_facts(2, facts[facts["tag"] != "NetIncomeLoss"])
     path = tmp_path / "cheap.py"
     path.write_text(STRATEGY, encoding="utf-8")
+    # A company that never reports one item is normal, and isn't mentioned.
+    facts = cache.read_facts(2, ["NetIncomeLoss", "EntityCommonStockSharesOutstanding"])
+    cache.write_facts(2, facts[facts["tag"] != "NetIncomeLoss"])
     assert main(["backtest", str(path), "--start", "2024-03-01"]) == 0
-    output = capsys.readouterr().out
-    assert "net_income is missing on many trading days for BBB (100%)." in output
+    assert "No financials" not in capsys.readouterr().out
+    # One with none at all is.
+    cache.write_facts(2, facts[facts["tag"] == "Revenues"])
+    assert main(["backtest", str(path), "--start", "2024-03-01"]) == 0
+    assert "No financials on many trading days for BBB (100%)." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

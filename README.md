@@ -1,28 +1,41 @@
 # Tearsheet
 
-**A backtesting engine and an equity research platform, built on the same point-in-time data.**
+**A backtester for trading ideas and an automated equity research analyst, in one app on your own computer.**
 
-In quant finance a tearsheet summarises a strategy, and in equity research it summarises a company. Tearsheet
-produces both, from free data, on your own computer.
+I built Tearsheet to solve two problems I kept running into.
+
+**Testing a trading idea was harder than having one.** The free tools I tried were slow, or made it easy to fool
+myself: trades that peeked at tomorrow's prices, companies that went bust quietly missing from the data, no trading
+costs, and a great-looking Sharpe ratio that turned out to be luck. I wanted to write a strategy in a few lines of
+Python, run it on decades of prices in seconds, and get an honest answer about whether it would hold up.
+
+**Researching a company took too long.** A first report on a company from an analyst pulls together filings, a
+valuation model, comparable companies, Wall Street's views and the news, and it can take weeks. Almost all of
+that information is public. I wanted the same kind of report on any US company from just its ticker.
+
+In finance a tearsheet is a one-page summary of a strategy or a company, and Tearsheet makes both, from free data.
 
 ![The home page, with the backtester on the left and company reports on the right](docs/images/home.png)
 
-## The two tools
+## The backtester
 
-**Algorithm backtester.** Write a strategy in Python in the browser and run it on decades of real prices.
-Every backtest:
-- includes realistic costs;
-- is checked for luck and overfitting;
+Write a strategy in Python in the browser and run it on real prices. Every backtest:
+- pays realistic trading costs;
+- is checked for luck and overfitting, with a one-line verdict;
 - can be tested once on data it has never seen;
 - can be forward-tested from today.
 
 ![The strategy editor with a finished backtest below the code](docs/images/editor.png)
 
-**Equity research report.** Enter any US company's name or ticker and get a sell-side style note. It has a rating
-(Outperform, Peer Perform or Underperform), a 12-month price target, a cash flow model, comparable companies, what Wall
-Street says, and an analysis of the company's filings. It exports to Excel with live formulas.
+![A backtest report: account value against SPY and the validation verdict](docs/images/backtest.png)
 
-![A company report: rating, price target and the components behind them](docs/images/company.png)
+## The research report
+
+Enter a company's name or ticker and get a note like a bank's: a rating (Outperform, Peer Perform or Underperform),
+a 12-month price target with every step shown, a cash flow model you can edit, comparable companies, what Wall
+Street says, and an analysis of the company's filings and news. It exports to Excel with live formulas.
+
+![A company report: rating, price target and the reasons for them](docs/images/company.png)
 
 ## Quick start
 
@@ -31,7 +44,8 @@ cp .env.example .env     # add an SEC contact (required for financials) and, opt
 docker compose up --build
 ```
 
-Open <http://localhost:8080>. Data is downloaded when a page first needs it and stored in `storage/`.
+Open <http://localhost:8080>. The Guide tab explains how everything works. Data is downloaded when a page first
+needs it and stored in `storage/`.
 
 ## How the backtester avoids the usual mistakes
 
@@ -39,7 +53,7 @@ Open <http://localhost:8080>. Data is downloaded when a page first needs it and 
 |---|---|
 | Look-ahead bias | Orders fill on a later bar, and bar-by-bar strategies only see the past. Signal strategies are re-run on cut-off and altered futures, and rejected if any past decision changes. |
 | Restated financials | SEC figures count from the day after they were filed, as first reported. |
-| Survivorship bias | Strategies can choose from the S&P 500 as it was on each day. A comparison with the same tickers held equally shows how much a result owes to picking them. |
+| Survivorship bias | `universe = ["sp500"]` trades the S&P 500 as it was on each day. A comparison with the same tickers held equally shows how much a result owes to picking them. |
 | Costs | Spread, slippage, market impact, commissions and borrowing, plus the result at 0–50 bp per trade. |
 | Overfitting | Walk-forward analysis, a bootstrap of 2,000 resampled histories, and a probabilistic Sharpe ratio next to the number of versions tried. |
 | Peeking at the test set | Data from 2025 on is locked. Every out-of-sample run is logged, because the period only counts as unseen once. |
@@ -62,8 +76,8 @@ class SectorMomentum(Strategy):
         portfolio.set_weights({ticker: 1 / 3 for ticker in momentum.nlargest(3).index})
 ```
 
-[strategies](strategies) has more examples. One is a port of an ML factor strategy from QuantConnect, with ridge
-regression and a constrained optimizer.
+Strategies can import numpy, pandas, SciPy, scikit-learn and CVXPY. [strategies](strategies) has more examples, and
+[porting from QuantConnect](docs/porting-from-quantconnect.md) explains how to bring a strategy across.
 
 ## How the research report works
 

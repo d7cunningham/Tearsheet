@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
+from statistics import median
 from typing import Any
 
 from tearsheet.data.cache import Cache
@@ -39,6 +40,17 @@ def street_measures(street: dict[str, Any] | None, price: float) -> dict[str, fl
     }
 
 
+def latest_by_firm(actions: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep each firm's newest action, so a firm that restates its view often counts once."""
+    seen: set[str | None] = set()
+    kept = []
+    for row in sorted(actions, key=lambda row: row["day"], reverse=True):
+        if row.get("firm") not in seen:
+            seen.add(row.get("firm"))
+            kept.append(row)
+    return kept
+
+
 def build_street(cache: Cache, ticker: str, price: float, today: date) -> dict[str, Any] | None:
     """Build the part about analysts and other investors, or None without any data."""
     street = cache.read_opinion(STREET, ticker)
@@ -55,16 +67,19 @@ def build_street(cache: Cache, ticker: str, price: float, today: date) -> dict[s
     figures = details | {
         key: value for key, value in street.items() if key not in ("news", "industry_companies")
     }
+    actions = latest_by_firm(street.get("actions", []))
     recent = [
         row["target"]
-        for row in street.get("actions", [])
+        for row in actions
         if row["target"] and (today - date.fromisoformat(row["day"])).days <= _FRESH_TARGETS
     ]
     changed = ratio(street["short_shares"], street["short_shares_before"])
     return figures | {
+        "actions": actions,
         "upside": street_measures(street, price)["upside"],
         "recent_targets": len(recent),
-        "recent_target": sum(recent) / len(recent) if recent else None,
+        # The median, so that one firm far from the rest doesn't move it much.
+        "recent_target": median(recent) if recent else None,
         "short_change": None if changed is None else changed - 1,
         "reddit": mentions_of(cache, ticker),
     }

@@ -877,7 +877,7 @@ class _Writer:
             ("Average target", street["target"], _MONEY),
             ("Lowest target", street["target_low"], _MONEY),
             ("Highest target", street["target_high"], _MONEY),
-            ("Average of targets from the last 90 days", street["recent_target"], _MONEY),
+            ("Median of each firm's latest target, last 90 days", street["recent_target"], _MONEY),
             ("Shares sold short, of those that trade", street["short_share"], _PERCENT),
         ):
             s.text(s.row, 0, label)

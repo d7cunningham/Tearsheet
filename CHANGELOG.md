@@ -14,12 +14,24 @@ What was built in each phase, newest first. The reasons behind major choices are
 | 13 | AI context | Done: news sentiment, reasons for the rating and target |
 | 14 | Polish and write-ups | In progress |
 
-## 2026-12-07: QuantConnect strategy port
-- Ported an ML factor strategy from QuantConnect: ridge regression on four factors, plus a constrained optimizer
-  ([long_only_factor.py](strategies/long_only_factor.py)). Its docstring lists how it differs from the original.
+## 2026-12-07: Presentation pass
+- **Home page** leads with the two tools side by side, each with three points. No charts or recent lists.
+- **Guide** tab explains in plain words how backtests, validation and the research report work.
+- **Backtest reports** have four tabs: Summary, Performance, Trades and Validation. Robustness and out-of-sample
+  became Validation, with a one-line verdict on the summary.
+- **Company reports** open with the written reasons as two short blocks (strengths and weaknesses only when
+  there are none). The Valuation tab sets out the price target step by step: each method's estimate in plain
+  words, their weighted average, then the target. News moved to the filings tab, and the notes tab was removed.
+  Wall Street's recent target counts each firm once and takes the median, so one firm can't drag it down.
+- **Strategies** can trade `universe = ["sp500"]` and import SciPy, scikit-learn and CVXPY. A
+  [porting guide](docs/porting-from-quantconnect.md) covers bringing strategies over from QuantConnect.
+- **Backtests on financials** start when most members' SEC financials begin (late 2010), with a note, instead of
+  warning about every company. A solver's rounding no longer fails validation as excess leverage.
+- The unused investibility score code was removed. Its list of S&P 500 members stays as `tearsheet members update`.
+
+## 2026-12-07: Index membership
 - Strategies can read S&P 500 membership by day (`sp500_member`), so they pick from the index as it was, not today's.
 - ETFs no longer stop backtests that use company financials.
-- The port found a bug in the original: its "24-month" training window held less than one month of data.
 
 ## 2026-12-03: Accuracy audit and polish
 - **Engine audit.** A separately written simulator matched the engine's account value on every day for 25 random

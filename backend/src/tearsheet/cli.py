@@ -4,7 +4,7 @@ import argparse
 import sys
 import time
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +18,7 @@ from tearsheet.data.concepts import CONCEPTS
 from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError
 from tearsheet.data.loader import load_fundamentals, load_splits
+from tearsheet.data.membership import MEMBERS, update_members
 from tearsheet.data.prices import NEW_YORK
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.data.update import Update, update_factors, update_fundamentals, update_prices
@@ -25,7 +26,6 @@ from tearsheet.data.wikimedia import WikimediaClient
 from tearsheet.data.yahoo import YahooPrices
 from tearsheet.engine.config import BacktestConfig, Costs
 from tearsheet.engine.errors import EngineError
-from tearsheet.scoreboard import Scoreboard, ScoreSources
 from tearsheet.validate import WalkForward, add_checks, run_validation
 
 
@@ -80,15 +80,10 @@ def _parser() -> argparse.ArgumentParser:
     validate.add_argument("--test-months", type=int, default=walk.test_months)
     validate.set_defaults(handler=_validate)
 
-    scores = commands.add_parser("score", help="score the S&P 500 and test the score on the past")
-    steps = scores.add_subparsers(required=True, metavar="ACTION")
-    refresh = steps.add_parser("update", help="download what is needed and score every company")
-    refresh.set_defaults(handler=_score_update)
-    test = steps.add_parser("test", help="test the score on the past")
-    test.add_argument(
-        "--holdout", action="store_true", help="test on the locked final period. This is logged"
-    )
-    test.set_defaults(handler=_score_test)
+    members = commands.add_parser("members", help="the members of the S&P 500 on each past day")
+    steps = members.add_subparsers(required=True, metavar="ACTION")
+    refresh = steps.add_parser("update", help="download the list of members from Wikipedia")
+    refresh.set_defaults(handler=_members_update)
     return parser
 
 
@@ -206,30 +201,11 @@ def _backtest(args: argparse.Namespace, _: Cache) -> int:
     return 0
 
 
-def _score_update(_: argparse.Namespace, __: Cache) -> int:
-    sources = ScoreSources(
-        YahooPrices(), EdgarClient(get_settings().sec_user_agent), WikimediaClient(), _show_step
-    )
-    result = Scoreboard(_space()).update(sources, datetime.now(UTC))
-    print(f"\nScored {result['scored']} companies.")
+def _members_update(_: argparse.Namespace, cache: Cache) -> int:
+    update_members(cache, WikimediaClient())
+    members = cache.read_frame(MEMBERS)
+    print(f"Saved {len(members)} memberships of the S&P 500 since {members['start'].min():%Y}.")
     return 0
-
-
-def _score_test(args: argparse.Namespace, _: Cache) -> int:
-    result = Scoreboard(_space()).study(datetime.now(UTC), args.holdout, _show_step)
-    print(f"\nTested from {result['start']} to {result['end']}.")
-    print(f"\n{'Fifth':<12}{'per year':>10}{'Sharpe':>8}")
-    for group in result["groups"]:
-        ratio = _ratio(group["sharpe"])
-        print(f"{group['name']:<12}{group['annual_return']:>10.1%}{ratio:>8}")
-    if result["spread"]:
-        mean, t_stat = result["spread"]["mean"], result["spread"]["t_stat"]
-        print(f"\nTop minus bottom: {mean:.1%} a year (t-stat {t_stat:.1f})")
-    return 0
-
-
-def _show_step(message: str) -> None:
-    print(f"\r{message:<70}", end="", flush=True)
 
 
 def _validate(args: argparse.Namespace, _: Cache) -> int:

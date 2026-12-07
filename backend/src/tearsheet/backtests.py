@@ -17,7 +17,7 @@ from tearsheet.analytics.validation import excess_returns, sharpe_stats
 from tearsheet.data.cache import Cache
 from tearsheet.data.errors import DataError
 from tearsheet.data.factors import risk_free_rate
-from tearsheet.data.loader import MEMBER, load_market
+from tearsheet.data.loader import MEMBER, expand_universe, load_market
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.engine.backtest import run_weights
 from tearsheet.engine.config import BacktestConfig
@@ -122,7 +122,7 @@ def read_request(report: dict[str, Any], *, holdout: bool) -> Request:
 def prepare(space: Workspace, request: Request, limits: Limits | None = None) -> Prepared:
     """Read what a strategy needs and load it, cut off before the holdout."""
     lock = space.holdout_start
-    start, end, notes = request.start, request.end, []
+    start, end = request.start, request.end
     if start and end and start > end:
         raise DataError("The start date is after the end date")
     if request.holdout:
@@ -139,7 +139,10 @@ def prepare(space: Workspace, request: Request, limits: Limits | None = None) ->
             end = lock - timedelta(days=1)
 
     info = describe_strategy(request.source, limits)
-    market = load_market(space.cache, info.universe, start, end, info.warmup, info.fundamentals)
+    tickers, items, start, notes = expand_universe(
+        space.cache, info.universe, info.fundamentals, start, end
+    )
+    market = load_market(space.cache, tickers, start, end, info.warmup, items)
     if request.holdout and market.dates[market.first_bar] > np.datetime64(lock + timedelta(days=7)):
         notes.append("Trading started late because some history was missing.")
     notes += [*_out_of_date(space.cache, market, end), *_missing_fundamentals(market)]
@@ -208,22 +211,26 @@ def _out_of_date(cache: Cache, market: Market, end: date | None) -> list[str]:
 
 
 def _missing_fundamentals(market: Market) -> list[str]:
-    """Point out tickers a strategy could barely consider because their financials are absent.
+    """Point out tickers a strategy could barely consider because they had no financials at all.
 
-    With S&P 500 membership loaded, only the days a ticker was in the index count.
+    A single item that a company never reports, such as a bank's capital spending, is normal and
+    isn't mentioned. With S&P 500 membership loaded, only the days a ticker was in the index count.
     """
+    items = [values for item, values in market.extra.items() if item != MEMBER]
+    if not items:
+        return []
     priced = np.isfinite(market.close[market.first_bar :])
     if MEMBER in market.extra:
         priced &= market.extra[MEMBER][market.first_bar :] > 0
-    messages = []
-    for item, values in market.extra.items():
-        if item == MEMBER:
-            continue
-        missing = priced & np.isnan(values[market.first_bar :])
-        share = missing.sum(axis=0) / np.maximum(1, priced.sum(axis=0))
-        gaps = [f"{t} ({s:.0%})" for t, s in zip(market.tickers, share, strict=True) if s > 0.1]
-        if len(gaps) > _LISTED_GAPS:
-            gaps = [*gaps[:_LISTED_GAPS], f"{len(gaps) - _LISTED_GAPS} others"]
-        if gaps:
-            messages.append(f"{item} is missing on many trading days for {', '.join(gaps)}.")
-    return messages
+    none = np.all([np.isnan(values[market.first_bar :]) for values in items], axis=0)
+    share = (priced & none).sum(axis=0) / np.maximum(1, priced.sum(axis=0))
+    order = [i for i in np.argsort(-share, kind="stable") if share[i] > 0.1]
+    if not order:
+        return []
+    gaps = [f"{market.tickers[i]} ({share[i]:.0%})" for i in order[:_LISTED_GAPS]]
+    if len(order) > _LISTED_GAPS:
+        gaps.append(f"{len(order) - _LISTED_GAPS} others")
+    return [
+        f"No financials on many trading days for {', '.join(gaps)}. The strategy saw them as "
+        f"unknown on those days."
+    ]

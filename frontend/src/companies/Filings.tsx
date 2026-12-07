@@ -4,13 +4,15 @@ import type { Company, FundHolding, TextChange, TextComparison } from "../api";
 import { day, dollars, money, percent, shares, signedPercent } from "../format";
 import { Fact } from "../parts";
 import type { TabProps } from "./CompanyPage";
+import { News } from "./Street";
 
 const STATUS = { flag: "⚠ Flagged", ok: "✓ Fine", unknown: "– Unknown" };
 
 export function Filings(props: TabProps) {
-  const { filings } = props.company;
+  const { filings, rating } = props.company;
   return (
     <>
+      {rating !== null && <News company={props.company} />}
       <section>
         <h2>Earnings quality</h2>
         <ul className="checks">

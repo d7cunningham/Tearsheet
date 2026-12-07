@@ -397,16 +397,18 @@ test("a report can be deleted from the list", async () => {
 
 test("the report begins with the rating, the target and how the score adds up", async () => {
   open("/research/AAA");
-  expect(await screen.findByText(/is rated Outperform, with a score of 64.4 out of 100/)).toBeTruthy();
-  expect(screen.getByText(/target of \$236 is 18% above the price of \$200.00/)).toBeTruthy();
-  expect(screen.getByText(/average target of 20 Wall Street analysts is \$230/)).toBeTruthy();
+  expect(await screen.findByText("Growth helps.")).toBeTruthy();
+  expect(screen.getByText(/is rated Outperform, with a 12-month target of \$236, 18% above today's price/)).toBeTruthy();
   const added = screen.getByText("Adds").closest("table") as HTMLTableElement;
   expect([...added.rows].map((row) => row.cells[3]?.textContent)).toEqual(["Adds", "34.0", "30.4", "–", "64.4"]);
   expect(screen.getByText(/News sentiment couldn't be scored/)).toBeTruthy();
   expect(screen.getByText("Investors like the new product.")).toBeTruthy();
-  for (const text of ["$100 to $280", "BBB is left out", "−5.0%", "Debt fell by 5.3 points", "No measure stands out."]) {
+  for (const text of ["BBB is left out", "−5.0%"]) {
     expect(screen.getAllByText(text).length).toBeGreaterThan(0);
   }
+  // The written reasons replace the strengths, and the estimates of value are on the Valuation tab.
+  expect(screen.queryByText("Strengths")).toBeNull();
+  expect(screen.queryByText("Estimates of value")).toBeNull();
   expect(screen.getByText(/Flagged: inventory/)).toBeTruthy();
   expect(screen.getByText(/isn't investment advice/)).toBeTruthy();
 });
@@ -420,16 +422,37 @@ test("a company that can't be rated says why", async () => {
 
 test("the valuation tab explains the target", async () => {
   open("/research/AAA/valuation", { ...COMPANY, rating: { ...RATING, wide: true } });
-  const table = (await screen.findByText("Fair value")).closest("table") as HTMLTableElement;
-  expect([...table.rows].map((row) => row.cells[2]?.textContent)).toEqual(["In 12 months", "$300", "$180", "$255", "$218", "$236"]);
+  const fair = (await screen.findByText("Fair value", { selector: ".ranges-row div" })).closest(".ranges-row");
+  expect(fair?.textContent).toContain("$255");
+  const rows = [...document.querySelectorAll(".estimates .ranges-row:not(.heading)")];
+  expect(rows.map((row) => row.querySelector("strong")?.textContent)).toEqual(["$300", "$180", "$255"]);
+  // Each method says in plain words what it means, before its own figures.
+  expect(screen.getByText(/what they have usually paid/)).toBeTruthy();
+  // The target is halfway from where the price would be anyway ($200 grown by 10% less 1% of dividends) to fair value.
+  expect(screen.getByText("If nothing changes", { selector: "span" }).parentElement?.textContent).toContain("$218");
+  const sum = (_: string, element: Element | null) => element?.tagName === "P" && !!element.textContent?.includes("½");
+  expect(screen.getByText(sum).textContent).toContain("$218 + ½ × ($255 − $218) = $236");
   expect(screen.getByText(/The estimates are far apart here/)).toBeTruthy();
+  expect(screen.getByText(sum).textContent).toContain("less 1.0% paid as dividends");
+  expect(screen.queryByText(/cash flow model is left out/)).toBeNull();
+  cleanup();
+
+  // A company without dividends, whose cash flow model came out below zero.
+  const methods = RATING.methods.filter((method) => method.name !== "Cash flow model");
+  open("/research/AAA/valuation", { ...COMPANY, snapshot: { ...COMPANY.snapshot, dividend_yield: 0 }, rating: { ...RATING, methods } });
+  expect(await screen.findByText(/cash flow model is left out/)).toBeTruthy();
+  expect(screen.getByText(sum).textContent).not.toContain("dividends");
 });
 
-test("the street tab shows analysts and the labelled headlines", async () => {
+test("the street tab shows analysts, and the filings tab the labelled headlines", async () => {
   open("/research/AAA/street");
   expect(await screen.findByText("Upgrade from Neutral")).toBeTruthy();
-  for (const text of ["$230.00", "from $210", "$8.50", "Reddit mentions in the last day"]) expect(screen.getByText(text)).toBeTruthy();
-  const link = screen.getByRole("link", { name: "Orders jump" });
+  for (const text of ["$230.00", "from $210", "$8.50", "Reddit mentions in the last day", "Latest of 2 firms"]) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  expect(screen.queryByRole("heading", { name: "Headlines" })).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "Filings and sentiment" }));
+  const link = await screen.findByRole("link", { name: "Orders jump" });
   expect(link.getAttribute("href")).toBe("https://news.example/3");
   expect(within(link.closest("tr") as HTMLElement).getByText("Very positive")).toBeTruthy();
   expect(screen.getByText("[3]")).toBeTruthy();
@@ -440,7 +463,8 @@ test("the street tab copes with a company that nobody covers", async () => {
   const nobody: Street = { ...STREET, analysts: 0, target: null, counts: [], actions: [], estimates: [], surprises: [], reddit: null };
   open("/research/AAA/street", { ...COMPANY, street: nobody, sentiment: { reason: "No recent headlines were found." } });
   expect(await screen.findByText(/lists no analysts/)).toBeTruthy();
-  expect(screen.getByText("No recent headlines were found.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "Filings and sentiment" }));
+  expect(await screen.findByText("No recent headlines were found.")).toBeTruthy();
 });
 
 test("average ratings are put into words", () => {
@@ -539,19 +563,6 @@ test("a missing earlier report isn't shown as a purchase", async () => {
   expect(await cell("Seller")).toBe("Sold all");
 });
 
-test("a thesis is saved, and isn't lost by looking at another tab", async () => {
-  const fetch = open("/research/AAA/notes", COMPANY, (url, body) =>
-    url.endsWith("/notes") ? { ...(body as object), updated: "2026-12-02T10:00:00+00:00" } : undefined,
-  );
-  fireEvent.change(await screen.findByLabelText("Thesis"), { target: { value: "Too cheap" } });
-  fireEvent.click(screen.getByRole("link", { name: "Financials" }));
-  fireEvent.click(screen.getByRole("link", { name: "Notes" }));
-  expect((screen.getByLabelText("Thesis") as HTMLTextAreaElement).value).toBe("Too cheap");
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(await screen.findByText("Saved 2 Dec 2026")).toBeTruthy();
-  expect(posted(fetch, "/api/companies/AAA/notes")[0].thesis).toBe("Too cheap");
-});
-
 test("long unchanged text is shortened around the changes", () => {
   const text = Array.from({ length: 100 }, (_, i) => `w${i}`).join(" ");
   expect(shorten(text, false, false)).toMatch(/^w0 .* w17 … w82 .* w99$/);
@@ -578,7 +589,7 @@ test("a company without a report can get one from its own address", async () => 
     if (url === "/api/companies/AAA" && !built) return new Response(null, { status: 404 });
   });
   fireEvent.click(await screen.findByRole("button", { name: "Create report" }));
-  expect(await screen.findByText(/is rated Outperform/)).toBeTruthy();
+  expect(await screen.findByText("Rating components")).toBeTruthy();
 });
 
 test("a cash flow value below zero isn't an estimate of the share's value", async () => {
@@ -593,17 +604,25 @@ test("a cash flow value below zero isn't an estimate of the share's value", asyn
 
 test("the written reasons are shown", async () => {
   open("/research/AAA");
-  expect(await screen.findByText("Growth helps. Debt is low.")).toBeTruthy();
-  expect(screen.queryByText("Reasons for the price target")).toBeNull();
+  expect(await screen.findByText("Growth helps.")).toBeTruthy();
+  expect(screen.getByText("Debt is low.").closest("ul")?.className).toBe("reasons");
+  expect(screen.queryByText("Reasons for the rating")).toBeNull();
 });
 
 test("a failure to write the reasons is mentioned", async () => {
   open("/research/AAA", { ...COMPANY, explanation: { reason: "The limit was reached." } });
   expect(await screen.findByText(/no written reasons. The limit was reached./)).toBeTruthy();
+  // Without them, the measures that stand out take their place.
+  expect(screen.getByText("Debt fell by 5.3 points")).toBeTruthy();
+  expect(screen.queryByText("Weaknesses")).toBeNull();
 });
 
-test("the value chart has Wall Street's targets and the company's usual multiple", async () => {
-  open("/research/AAA");
+test("analysts' targets show as a range, and an unrated company still gets its estimates of value", async () => {
+  const analysts = { name: "Wall Street analysts", detail: "Average target of 20 analysts", weight: 0.15, value: 230 };
+  open("/research/AAA/valuation", { ...COMPANY, rating: { ...RATING, methods: [...RATING.methods, analysts] } });
+  expect((await screen.findByText("Wall Street analysts")).closest(".ranges-row")?.textContent).toContain("$150 to $300");
+  cleanup();
+  open("/research/AAA/valuation", { ...COMPANY, rating: { reason: "It has no target." } });
   expect((await screen.findByText("Wall Street targets")).parentElement?.textContent).toContain("$150 to $300");
-  expect(screen.getByText("Its usual 5-year P/E").closest(".ranges-row")?.textContent).toContain("$300");
+  expect(screen.getAllByText("$100 to $280").length).toBeGreaterThan(0);
 });

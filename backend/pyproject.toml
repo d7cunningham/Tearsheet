@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "anthropic>=2.16.0",
+    "cvxpy>=1.9.4",
     "duckdb>=2.0.1",
     "fastapi>=0.115",
     "httpx2>=2.17.0",
@@ -14,6 +15,8 @@ dependencies = [
     "pandas>=3.1.2",
     "psutil>=7.2.2",
     "pydantic-settings>=2.6",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.18.1",
     "uvicorn>=0.32",
     "xlsxwriter>=3.3.5",
     "yfinance>=1.8.0",

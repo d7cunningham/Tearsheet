@@ -40,6 +40,11 @@ def body(code: str) -> str:
 def test_describe() -> None:
     info = describe_strategy(EQUAL)
     assert (info.name, info.universe, info.warmup) == ("Equal", ("A", "B", "C", "D"), 5)
+    # The index can be named on its own.
+    index = HEADER + "class S(Strategy):\n    universe = 'sp500'\n"
+    assert describe_strategy(index).universe == ("sp500",)
+    with pytest.raises(StrategyError, match="universe must be a list of strings"):
+        describe_strategy(HEADER + "class S(Strategy):\n    universe = 'SPY'\n")
 
 
 def test_child_process_gives_the_same_answer() -> None:
@@ -57,6 +62,16 @@ def test_child_process_gives_the_same_answer() -> None:
     assert here.trades.to_dict("list") == there.trades.to_dict("list")
     assert there.config == config
     assert "rebalancing" in there.logs
+
+
+def test_strategies_can_use_the_usual_libraries() -> None:
+    code = (
+        "import cvxpy, scipy, sklearn.linear_model; "
+        "w = cvxpy.Variable(2); "
+        "cvxpy.Problem(cvxpy.Minimize(cvxpy.sum_squares(w - 1)), [cvxpy.sum(w) == 1]).solve(); "
+        "print('solved', [round(float(x), 3) for x in w.value])"
+    )
+    assert "solved [0.5, 0.5]" in run_strategy(body(code), random_market(1)).logs
 
 
 def test_environment_variables_are_hidden(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -12,10 +12,15 @@ make backtest STRATEGY=sector_momentum ARGS="--start 2005-01-01"
 |---|---|---|
 | `sector_momentum.py` | `Strategy`: monthly rebalance | XLB XLE XLF XLI XLK XLP XLU XLV XLY |
 | `earnings_yield.py` | `Strategy` using SEC financials | 15 large companies, and an SEC contact in `.env` |
-| `long_only_factor.py` | `Strategy`: ridge regression and an optimizer, on the S&P 500 of each month | SPY and 603 past and present members, their SEC financials, and the list of members (`tearsheet score update`) |
 
-These are examples of the API, not investment ideas. `long_only_factor.py` is a port of a
-strategy first written on QuantConnect, and its docstring lists how it differs from the original.
+`universe = ["sp500"]` stands for every company in the S&P 500 during the backtest, and adds
+`sp500_member` so a strategy can tell which were in it on each day. It needs the list of members
+first: `cd backend && uv run tearsheet members update`, or with Docker,
+`docker compose exec api tearsheet members update`. Strategies can import numpy,
+pandas, SciPy, scikit-learn and CVXPY. Porting from QuantConnect is covered in
+[docs/porting-from-quantconnect.md](../docs/porting-from-quantconnect.md).
+
+These are examples of the API, not investment ideas.
 
 Strategy code can read files on this computer, so only run code you trust, and never put API
 keys in this directory.

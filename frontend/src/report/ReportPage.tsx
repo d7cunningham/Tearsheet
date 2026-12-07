@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Link, NavLink, useNavigate, useParams } from "react-router";
+import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router";
 
 import {
   deleteReport,
@@ -9,6 +9,7 @@ import {
   type ForwardSummary,
   isNotFound,
   type Report,
+  type Robustness as Checks,
   startForwardTest,
   tradesUrl,
 } from "../api";
@@ -23,10 +24,14 @@ import { ReportBody } from "./Performance";
 import { Robustness } from "./Robustness";
 
 const TABS = [
-  ["", "Performance"],
-  ["robustness", "Robustness"],
-  ["out-of-sample", "Out-of-sample"],
+  ["", "Summary"],
+  ["performance", "Performance"],
+  ["trades", "Trades"],
+  ["validation", "Validation"],
 ] as const;
+
+/** Tabs that were merged into Validation. */
+const MERGED = ["robustness", "out-of-sample"];
 
 export function ReportPage() {
   const { id = "" } = useParams();
@@ -57,6 +62,7 @@ function ReportView({ id, loaded }: { id: string; loaded: Report }) {
   const navigate = useNavigate();
   const { metrics, benchmark, series, settings, robustness, out_of_sample: later } = report;
   const checks = robustness?.reason === null ? robustness : undefined;
+  if (MERGED.includes(tab)) return <Navigate to={`/backtests/${id}/validation`} replace />;
 
   return (
     <article className="report">
@@ -92,11 +98,8 @@ function ReportView({ id, loaded }: { id: string; loaded: Report }) {
           <Stat name="Worst fall" value={percent(metrics.max_drawdown.depth)}>
             {benchmark && `${benchmark.ticker} ${percent(benchmark.metrics.max_drawdown.depth)}`}
           </Stat>
-          <Stat name="Walk-forward Sharpe" value={decimal(checks?.walk_forward?.metrics.sharpe)}>
-            Parameters chosen on past data
-          </Stat>
-          <Stat name="Probabilistic Sharpe ratio" value={percent(checks?.probabilistic?.probability, 0)}>
-            Confidence that it is above zero
+          <Stat name="Validation" value={checks ? judge(checks).label : "–"} tone={checks && judge(checks).tone}>
+            {checks ? "Walk-forward and probabilistic Sharpe" : "Not checked"}
           </Stat>
           <Stat name="Out-of-sample Sharpe" value={decimal(later?.metrics.sharpe)}>
             {later ? `Since ${day(later.start)}` : "Not tested yet"}
@@ -112,14 +115,62 @@ function ReportView({ id, loaded }: { id: string; loaded: Report }) {
         ))}
       </nav>
 
-      {tab === "" && <ReportBody report={report} tradesHref={tradesUrl(id)} />}
-      {tab === "robustness" && <Robustness report={report} />}
-      {/* The key reloads the count of earlier tests after another one. */}
-      {tab === "out-of-sample" && (
-        <OutOfSample key={report.out_of_sample?.created} id={id} report={report} onTested={setReport} />
+      {tab === "" && (
+        <ReportBody report={report} part="summary" verdict={<Verdict id={id} report={report} checks={checks} />} />
+      )}
+      {tab === "performance" && <ReportBody report={report} part="performance" />}
+      {tab === "trades" && <ReportBody report={report} part="trades" tradesHref={tradesUrl(id)} />}
+      {tab === "validation" && (
+        <>
+          <Robustness report={report} />
+          {/* The key reloads the count of earlier tests after another one. */}
+          <OutOfSample key={report.out_of_sample?.created} id={id} report={report} onTested={setReport} />
+        </>
       )}
       {!TABS.some(([path]) => path === tab) && <p className="note">There is no such part of the report.</p>}
     </article>
+  );
+}
+
+/** A rough reading of the validation checks. It says how much the result can be trusted, not
+ * whether to trade it. */
+export function judge(checks: Checks): { label: string; tone: string; reason: string } {
+  const walk = checks.walk_forward?.metrics.sharpe ?? null;
+  const whole = checks.metrics.sharpe ?? 0;
+  const sure = checks.probabilistic?.probability ?? null;
+  const parts = [
+    walk === null ? "no walk-forward analysis" : `a walk-forward Sharpe ratio of ${decimal(walk)} against ${decimal(whole)}`,
+    sure === null ? null : `${percent(sure, 0)} confidence that the true Sharpe ratio is above zero`,
+  ].filter(Boolean);
+  const reason = `${parts.join(", and ")}.`;
+  if (walk !== null && sure !== null && sure >= 0.95 && walk > 0 && walk >= whole / 2) {
+    return { label: "Holds up", tone: "gain", reason };
+  }
+  if (walk === null || walk <= 0 || (sure !== null && sure < 0.8)) {
+    return { label: "Weak", tone: "loss", reason };
+  }
+  return { label: "Mixed", tone: "", reason };
+}
+
+function Verdict({ id, report, checks }: { id: string; report: Report; checks: Checks | undefined }) {
+  const later = report.out_of_sample;
+  return (
+    <section className="verdict">
+      <h2>Validation</h2>
+      <p>
+        {checks ? (
+          <>
+            <strong className={judge(checks).tone}>{judge(checks).label}:</strong> {judge(checks).reason}
+          </>
+        ) : (
+          "The checks didn't run for this backtest."
+        )}{" "}
+        {later
+          ? `Out of sample, from ${day(later.start)}, its Sharpe ratio was ${decimal(later.metrics.sharpe)}.`
+          : "It hasn't been tested out of sample yet."}{" "}
+        <Link to={`/backtests/${id}/validation`}>Details</Link>
+      </p>
+    </section>
   );
 }
 

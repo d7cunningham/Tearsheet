@@ -1,8 +1,7 @@
-"""The investibility score: what goes into it, and how it is added up.
+"""The measures behind the rating's components, and how they are added up.
 
-Every measure becomes a percentile within the company's sector. A component is the average of its
-measures, and the score is the weighted average of the components. The weights were fixed before any
-test was run, and nothing here was tuned to past returns.
+Every measure becomes a percentile within the company's peer group. A component is the average of
+its measures, and the score is the weighted average of the components.
 """
 
 from collections.abc import Mapping
@@ -42,8 +41,6 @@ class Measure:
     description: str
 
 
-ATTENTION = "attention"
-
 COMPONENTS = (
     Component("valuation", "Valuation", 0.18, "Profit and cash flow for the price paid"),
     Component("quality", "Quality", 0.18, "Profit for the assets used, and whether it is cash"),
@@ -52,11 +49,6 @@ COMPONENTS = (
     Component(
         "health", "Financial health", 0.18, "Debt, its direction and the cost of carrying it"
     ),
-    Component("tone", "Filing tone", 0.10, "Wording of the latest annual report"),
-)
-# Left out unless asked for, because its value is unproven.
-EXPERIMENTAL = Component(
-    ATTENTION, "Consumer attention", 0.10, "Readers of its Wikipedia article against a year earlier"
 )
 
 MEASURES = (
@@ -94,25 +86,11 @@ MEASURES = (
             "Operating income / interest expense"),
     Measure("equity_to_assets", "health", "Equity to assets", "high", "finance", "percent",
             "Equity / total assets"),
-    Measure("negative_words", "tone", "Negative words", "low", "all", "percent",
-            "Share of words in the latest 10-K"),
-    Measure("negative_change", "tone", "Change in negative words", "low", "all", "percent",
-            "Relative to the 10-K before"),
-    Measure("uncertainty_change", "tone", "Change in uncertainty words", "low", "all", "percent",
-            "Relative to the 10-K before"),
-    Measure("attention_change", ATTENTION, "Change in attention", "high", "all", "percent",
-            "Article views in the latest three months against a year earlier"),
 )  # fmt: skip
 
 BY_NAME = {measure.name: measure for measure in MEASURES}
 LEAST_PEERS = 5
 LEAST_WEIGHT = 0.6
-
-
-def weights(*, attention: bool = False, without: str | None = None) -> dict[str, float]:
-    """Return the weight of each component."""
-    parts = [*COMPONENTS, EXPERIMENTAL] if attention else list(COMPONENTS)
-    return {part.name: part.weight for part in parts if part.name != without}
 
 
 @dataclass(frozen=True)
@@ -156,7 +134,7 @@ def score(table: pd.DataFrame, weight: Mapping[str, float]) -> Scores:
         directed[measure.name] = values if measure.better == "high" else -values
     percentiles = percentile_in(directed, groups)
     parts = pd.DataFrame(index=table.index)
-    for component in (*COMPONENTS, EXPERIMENTAL):
+    for component in COMPONENTS:
         names = [m.name for m in MEASURES if m.component == component.name]
         known = percentiles[names]
         expected = sum(

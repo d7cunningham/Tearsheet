@@ -99,6 +99,20 @@ class Cache:
         """Whether the company's SEC facts have been downloaded."""
         return self._facts_path(cik).exists()
 
+    def first_filings(self) -> pd.Series:
+        """Return the first filing date of each company's stored SEC facts, by SEC number."""
+        folder = self.root / "fundamentals"
+        if not folder.exists() or not any(folder.glob("*.parquet")):
+            return pd.Series(dtype="datetime64[ns]")
+        table = _query(
+            """
+            SELECT parse_filename(filename, true) AS cik, min(filed) AS first
+            FROM read_parquet(?, filename = true, union_by_name = true) GROUP BY ALL
+            """,
+            str(folder / "*.parquet"),
+        )
+        return pd.Series(table["first"].to_numpy(), index=table["cik"].astype(int))
+
     def write_facts(self, cik: int, facts: pd.DataFrame) -> None:
         """Replace the stored facts for one company."""
         _write_parquet(facts, self._facts_path(cik))
@@ -228,25 +242,6 @@ class Cache:
         """Return a file of a filing, or None if never downloaded."""
         path = self._document_path(cik, accession, name)
         return gzip.decompress(path.read_bytes()) if path.exists() else None
-
-    def _counts_path(self, cik: int) -> Path:
-        return self.root / "score" / "tone" / f"{cik:010d}.json"
-
-    def write_count(self, cik: int, accession: str, count: dict[str, int]) -> None:
-        """Store the word counts of a filing."""
-        counts = self._counts(cik) | {accession: count}
-        write_bytes(self._counts_path(cik), json.dumps(counts).encode())
-
-    def read_count(self, cik: int, accession: str) -> dict[str, int] | None:
-        """Return the word counts of a filing, or None if it was never counted."""
-        return self._counts(cik).get(accession)
-
-    def _counts(self, cik: int) -> dict[str, dict[str, int]]:
-        path = self._counts_path(cik)
-        if not path.exists():
-            return {}
-        counts: dict[str, dict[str, int]] = json.loads(path.read_text(encoding="utf-8"))
-        return counts
 
 
 def write_bytes(path: Path, content: bytes) -> None:

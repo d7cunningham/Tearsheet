@@ -1,15 +1,14 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
 
-import type { Company } from "../api";
+import type { Company, Rating } from "../api";
 import { day, dollars, money, percent, times } from "../format";
 import { Fact, Warnings } from "../parts";
 import { type Line, TimeChart } from "../report/TimeChart";
 import type { TabProps } from "./CompanyPage";
 import { Outdated } from "./Outdated";
-import { Components, describeRating } from "./Rating";
+import { Components } from "./Rating";
 import { Tone } from "./Street";
-import { ValueRanges } from "./ValueRanges";
 
 export const growth = (value: number) => `${value < 100 ? "−" : "+"}${Math.abs(value - 100).toFixed(1)}%`;
 
@@ -39,16 +38,20 @@ export function Report({ company, rebuild, busy }: TabProps) {
         <div className="split">
           <section>
             <h2>Summary</h2>
-            <p className="finding">{describeRating(company, rating)}</p>
+            <p className="finding lead-in">
+              {company.name} is rated {rating.rating}, with a 12-month target of {dollars(rating.target)},{" "}
+              {percent(Math.abs(rating.upside), 0)} {rating.upside < 0 ? "below" : "above"} today's price.
+            </p>
+            <Reasons explanation={company.explanation} rating={rating} />
             {rating.wide && (
-              <p className="finding">
+              <p className="note">
                 The estimates behind the target are far apart, from {dollars(rating.low)} to {dollars(rating.high)}, so it
                 says less than usual.
               </p>
             )}
-            <Reasons explanation={company.explanation} />
-            <Points title="Strengths" items={rating.strengths} />
-            <Points title="Weaknesses" items={rating.weaknesses} />
+            <p className="note">
+              The <Link to={`/research/${ticker}/valuation`}>Valuation tab</Link> shows how the target is set.
+            </p>
           </section>
           <section>
             <h2>Rating components</h2>
@@ -57,26 +60,17 @@ export function Report({ company, rebuild, busy }: TabProps) {
         </div>
       )}
 
-      <div className="split">
-        <section>
-          <h2>Total return</h2>
-          <TimeChart
-            label="Total return with dividends"
-            dates={prices.dates}
-            lines={lines}
-            format={growth}
-            height={300}
-            logo
-          />
-        </section>
-        <section>
-          <h2>Estimates of value</h2>
-          <ValueRanges company={company} />
-          <p className="note">
-            The <Link to={`/research/${ticker}/valuation`}>Valuation tab</Link> has every assumption.
-          </p>
-        </section>
-      </div>
+      <section>
+        <h2>Total return</h2>
+        <TimeChart
+          label="Total return with dividends"
+          dates={prices.dates}
+          lines={lines}
+          format={growth}
+          height={300}
+          logo
+        />
+      </section>
 
       <div className="split">
         <section>
@@ -91,7 +85,7 @@ export function Report({ company, rebuild, busy }: TabProps) {
               <p className="finding">{sentiment.summary}</p>
               <p className="note">
                 Written by AI from headlines. The{" "}
-                <Link to={`/research/${ticker}/street`}>Street and sentiment tab</Link> has each one.
+                <Link to={`/research/${ticker}/filings`}>Filings and sentiment tab</Link> has each one.
               </p>
             </>
           )}
@@ -99,7 +93,7 @@ export function Report({ company, rebuild, busy }: TabProps) {
           <p className="finding">
             {flags.length === 0
               ? "None of the checks found a reason for concern."
-              : `Flagged: ${flags.map((check) => check.name.toLowerCase()).join(", ")}. The Filings tab has the details.`}
+              : `Flagged: ${flags.map((check) => check.name.toLowerCase()).join(", ")}. The Filings and sentiment tab has the details.`}
           </p>
         </section>
         <section>
@@ -133,43 +127,43 @@ export function Report({ company, rebuild, busy }: TabProps) {
   );
 }
 
-/** Why the rating and the target are what they are, in the words of a model. */
-function Reasons({ explanation }: { explanation: Company["explanation"] }) {
-  if (!explanation) return null;
-  if (explanation.reason !== null) return <p className="note">There are no written reasons. {explanation.reason}</p>;
-  const { rating, valuation } = explanation;
+/** Why the rating and the target are what they are, in the words of a model: one block each. */
+function Reasons({ explanation, rating }: { explanation: Company["explanation"]; rating: Rating }) {
+  if (!explanation || explanation.reason !== null) {
+    return (
+      <>
+        <Points title="Strengths" items={rating.strengths.slice(0, 2)} />
+        <Points title="Weaknesses" items={rating.weaknesses.slice(0, 2)} />
+        {explanation && <p className="note">There are no written reasons. {explanation.reason}</p>}
+      </>
+    );
+  }
+  const blocks = [explanation.rating, explanation.valuation].filter((sentences) => sentences.length > 0);
   return (
     <>
-      {rating.length > 0 && (
-        <>
-          <h3>Reasons for the rating</h3>
-          <p className="finding">{rating.join(" ")}</p>
-        </>
-      )}
-      {valuation.length > 0 && (
-        <>
-          <h3>Reasons for the price target</h3>
-          <p className="finding">{valuation.join(" ")}</p>
-        </>
-      )}
+      {blocks.map((sentences) => (
+        <ul key={sentences[0]} className="reasons">
+          {sentences.map((sentence) => (
+            <li key={sentence}>{sentence}</li>
+          ))}
+        </ul>
+      ))}
       <p className="note">Written by AI from the figures in this report, and checked against them.</p>
     </>
   );
 }
 
+/** The measures furthest from similar companies', for when there are no written reasons. */
 function Points({ title, items }: { title: string; items: string[] }) {
+  if (items.length === 0) return null;
   return (
     <>
       <h3>{title}</h3>
-      {items.length === 0 ? (
-        <p className="quiet">No measure stands out.</p>
-      ) : (
-        <ul className="points">
-          {items.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      )}
+      <ul className="points">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
     </>
   );
 }

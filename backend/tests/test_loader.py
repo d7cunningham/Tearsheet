@@ -9,7 +9,7 @@ import pytest
 
 from tearsheet.data.cache import Cache
 from tearsheet.data.errors import DataError, NotCachedError
-from tearsheet.data.loader import load_market, load_splits
+from tearsheet.data.loader import expand_universe, load_market, load_splits
 from tearsheet.data.membership import MEMBERS
 from tests.test_prices import price_frame
 
@@ -86,7 +86,7 @@ def test_splits(cache: Cache) -> None:
         ({"tickers": ["OLD", "NEW"], "end": date(2024, 1, 3)}, "Some tickers have no prices"),
         ({"tickers": ["OLD"], "start": date(2030, 1, 1)}, "enough price history"),
         ({"tickers": ["OLD"], "warmup": 40}, "enough price history"),
-        ({"tickers": ["OLD"], "fundamentals": ["sp500_member"]}, "tearsheet score update"),
+        ({"tickers": ["OLD"], "fundamentals": ["sp500_member"]}, "tearsheet members update"),
     ],
 )
 def test_bad_requests(cache: Cache, arguments: dict[str, object], message: str) -> None:
@@ -127,6 +127,63 @@ def test_index_membership_is_marked_on_each_day(cache: Cache) -> None:
         market.extra["sp500_member"][:, 1].tolist()
         == (days >= np.datetime64("2024-01-10")).tolist()
     )
+
+
+def test_the_index_universe_is_every_member_with_prices(cache: Cache) -> None:
+    def members(*rows: tuple[str, str, str | None]) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "ticker": [row[0] for row in rows], "cik": 0, "name": "", "article": "",
+                "start": pd.to_datetime([row[1] for row in rows]),
+                "end": [pd.Timestamp(row[2]) if row[2] else pd.NaT for row in rows],
+            }
+        )  # fmt: skip
+
+    with pytest.raises(DataError, match="tearsheet members update"):
+        expand_universe(cache, ["sp500"], [], None, None)
+    # OLD is a current member with prices, NEW a past one, and GONE a past one without prices.
+    cache.write_frame(
+        MEMBERS,
+        members(
+            ("OLD", "2024-01-01", None),
+            ("NEW", "2024-01-01", "2024-01-15"),
+            ("GONE", "2020-01-01", "2023-06-01"),
+            ("LATER", "2025-01-01", None),
+        ),
+    )
+    with pytest.raises(NotCachedError) as missing:
+        expand_universe(cache, ["sp500"], [], None, None)
+    assert missing.value.tickers == ("LATER",)
+
+    # OLD's financials are stored, and NEW's aren't.
+    cache.write_companies({"OLD": 1, "NEW": 2})
+    filed = {"tag": ["NetIncomeLoss"], "unit": ["USD"], "start": [pd.Timestamp("2023-01-01")]}
+    filed |= {"end": [pd.Timestamp("2023-12-31")], "value": [1.0]}
+    cache.write_facts(1, pd.DataFrame(filed | {"filed": [pd.Timestamp("2024-03-05")]}))
+    assert expand_universe(cache, ["sp500"], [], None, date(2024, 12, 31))[0] == ["OLD", "NEW"]
+    found = expand_universe(cache, ["SPY", "sp500"], ["net_income"], None, date(2024, 12, 31))
+    tickers, items, start, notes = found
+    assert tickers == ["SPY", "OLD"]
+    assert items == ["net_income", "sp500_member"]
+    # With financials, trading waits for OLD's first filing, as NEW has none.
+    assert start == date(2024, 4, 1)
+    # An earlier start is moved to then, with a note.
+    found = expand_universe(cache, ["sp500"], ["net_income"], date(2024, 1, 2), date(2024, 12, 31))
+    assert found[2] == date(2024, 4, 1)
+    assert (
+        found[3][-1]
+        == "Trading starts on 1 Apr 2024 instead, when most members' SEC financials begin."
+    )
+    # Without them, it waits for the first month start on which OLD and NEW both have prices.
+    assert expand_universe(cache, ["sp500"], [], None, date(2024, 12, 31))[2] == date(2024, 2, 1)
+    assert notes == [
+        "2 past S&P 500 members have no prices or financials, as free data lacks most delisted "
+        "companies. They are left out, so the result is somewhat too good."
+    ]
+    # A backtest that ends before a company joined doesn't need it.
+    assert expand_universe(cache, ["sp500"], [], date(2024, 2, 1), date(2024, 12, 31))[0] == ["OLD"]
+    # Other universes are left alone.
+    assert expand_universe(cache, ["OLD"], [], None, None) == (["OLD"], [], None, [])
 
 
 def test_market_cap_is_steady_through_a_split(cache: Cache) -> None:

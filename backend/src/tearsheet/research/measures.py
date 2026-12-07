@@ -10,12 +10,10 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 import numpy as np
-import pandas as pd
 
 from tearsheet.data.cache import Cache
-from tearsheet.data.fundamentals import MAX_AGE, Fundamentals
+from tearsheet.data.fundamentals import Fundamentals
 from tearsheet.data.loader import load_market
-from tearsheet.data.tone import Tone
 from tearsheet.research.financials import add, add_up_debt, debt_is_known, ratio
 
 _MONTH, _HALF_YEAR, _YEAR = 21, 126, 252
@@ -153,21 +151,6 @@ def fundamental_measures(f: Figures, market_value: float | None) -> dict[str, fl
     }
 
 
-def tone_measures(latest: Tone | None, before: Tone | None) -> dict[str, float | None]:
-    """Measure an annual report's wording, and how it differs from the one before."""
-
-    def change(category: str) -> float | None:
-        if latest is None or before is None:
-            return None
-        return _less(ratio(latest.share(category), before.share(category)), 1.0)
-
-    return {
-        "negative_words": latest.share("negative") if latest else None,
-        "negative_change": change("negative"),
-        "uncertainty_change": change("uncertainty"),
-    }
-
-
 class CompanyMeasures:
     """Measures one company on any day, rereading its filings only when there are new ones."""
 
@@ -211,28 +194,6 @@ class CompanyMeasures:
         ):
             self._read = (known, day, read_figures(company, day))
         return self._read[2]
-
-
-def tone_on(reports: pd.DataFrame, day: date) -> tuple[Tone | None, Tone | None]:
-    """Return the tone of the last two annual reports filed before a day.
-
-    `reports` holds the word counts of one company's filings, sorted by `filed`.
-    """
-    filed = reports["filed"]
-    known = int(filed.searchsorted(pd.Timestamp(day), side="left"))
-    if known == 0 or pd.Timestamp(day) - filed.iloc[known - 1] > pd.Timedelta(MAX_AGE):
-        return None, None
-    latest = _tone(reports, known - 1)
-    for earlier in range(known - 2, -1, -1):
-        gap = filed.iloc[known - 1] - filed.iloc[earlier]
-        if gap > pd.Timedelta(days=200):  # Not the same report filed twice.
-            return latest, _tone(reports, earlier) if gap <= pd.Timedelta(days=550) else None
-    return latest, None
-
-
-def _tone(reports: pd.DataFrame, at: int) -> Tone:
-    row = reports.iloc[at]
-    return Tone(**{name: int(row[name]) for name in Tone.__dataclass_fields__})
 
 
 def _less(value: float | None, other: float | None) -> float | None:

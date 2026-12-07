@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 
-import type { Company, Rating, RatingName } from "../api";
-import { decimal, dollars, percent, signedPercent, times } from "../format";
+import type { Rating, RatingName } from "../api";
+import { decimal, percent, times } from "../format";
 import { Headings } from "../parts";
 import { Meter } from "./Meter";
 
@@ -12,20 +12,6 @@ export function RatingBadge({ rating }: { rating: RatingName | null }) {
 }
 
 /** The rating in words, as the first paragraph of a note would have it. */
-export function describeRating(company: Company, rating: Rating): string {
-  const direction = rating.upside < 0 ? "below" : "above";
-  const street = company.street;
-  return (
-    `${company.name} is rated ${rating.rating}, with a score of ${decimal(rating.score, 1)} out of 100. ` +
-    `The 12-month price target of ${dollars(rating.target)} is ${percent(Math.abs(rating.upside), 0)} ${direction} the price of ` +
-    `${dollars(company.snapshot.price, 2)}. With dividends, that is an expected return of ${signedPercent(rating.expected_return, 0)}, ` +
-    `when investors should require ${percent(rating.cost_of_equity, 0)} for the risk.` +
-    (street?.target && street.analysts > 0
-      ? ` The average target of ${street.analysts} Wall Street ${street.analysts === 1 ? "analyst" : "analysts"} is ${dollars(street.target)}.`
-      : "")
-  );
-}
-
 export function Components({ rating }: { rating: Rating }) {
   const unused = rating.components.filter((part) => part.score === null);
   return (

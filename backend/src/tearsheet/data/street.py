@@ -109,12 +109,15 @@ def rating_counts(table: pd.DataFrame | None) -> list[dict[str, Any]]:
 
 
 def analyst_actions(table: pd.DataFrame | None) -> list[dict[str, Any]]:
-    """Return the latest changes by named firms, newest first."""
+    """Return the latest change by each named firm, newest first."""
     if table is None or table.empty:
         return []
     names = {"up": "Upgrade", "down": "Downgrade", "init": "New coverage"}
     rows = []
-    for day, row in table.sort_index(ascending=False).head(_MOST_ACTIONS).iterrows():
+    # A firm that restates its view often would fill the list, so only its newest row is kept.
+    newest = table.sort_index(ascending=False)
+    newest = newest[~newest["Firm"].duplicated()].head(_MOST_ACTIONS)
+    for day, row in newest.iterrows():
         rows.append(
             {
                 "day": pd.Timestamp(str(day)).date().isoformat(),

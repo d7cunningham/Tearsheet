@@ -49,6 +49,8 @@ def load_strategy(path: Path) -> StrategyClass:
 
 def describe(strategy: StrategyClass) -> dict[str, Any]:
     """Return what the parent needs to know to load data."""
+    if strategy.universe == "sp500":
+        strategy.universe = ["sp500"]
     for name in ("universe", "fundamentals"):
         value = getattr(strategy, name)
         if isinstance(value, str) or not all(isinstance(item, str) for item in value):

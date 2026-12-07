@@ -94,6 +94,13 @@ def test_invalid_orders(action: Callable[[Portfolio], object], message: str) -> 
         action(portfolio())
 
 
+def test_a_solver_rounding_error_is_not_leverage() -> None:
+    account = portfolio()
+    account.set_weights({"A": 0.5, "B": 0.5000004})
+    with pytest.raises(StrategyError, match="above max_leverage"):
+        account.set_weights({"A": 0.5, "B": 0.5001})
+
+
 def test_bar_data_views() -> None:
     score = np.array([[1.0, 2.0], [3.0, np.nan]])
     data = BarData(make_market(close=[[10, 20], [11, 21]], extra={"score": score}), 1)

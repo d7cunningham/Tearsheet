@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Link, NavLink, useNavigate, useParams } from "react-router";
+import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router";
 
 import {
   buildCompany,
@@ -20,19 +20,17 @@ import { useJob } from "../useJob";
 import { useLoad } from "../useLoad";
 import { Filings } from "./Filings";
 import { Financials } from "./Financials";
-import { Notes } from "./Notes";
 import { RatingBadge } from "./Rating";
 import { Report } from "./Report";
 import { Street } from "./Street";
 import { Valuation } from "./Valuation";
 
 const TABS = [
-  ["", "Report"],
+  ["", "Summary"],
   ["valuation", "Valuation"],
-  ["street", "Street and sentiment"],
   ["financials", "Financials"],
-  ["filings", "Filings"],
-  ["notes", "Notes"],
+  ["street", "Wall Street"],
+  ["filings", "Filings and sentiment"],
 ] as const;
 
 export function CompanyPage() {
@@ -115,6 +113,8 @@ function CompanyView({ loaded }: { loaded: Company }) {
     setCompany((current) => ({ ...current, notes }));
   };
   const shared: TabProps = { company, rebuild, busy: run.busy, save };
+  // The notes tab was removed.
+  if (tab === "notes") return <Navigate to={`/research/${ticker}`} replace />;
 
   return (
     <article className="report">
@@ -190,10 +190,6 @@ function CompanyView({ loaded }: { loaded: Company }) {
       {tab === "street" && <Street {...shared} />}
       {tab === "financials" && <Financials company={company} />}
       {tab === "filings" && <Filings {...shared} />}
-      {/* Only hidden, so that unsaved text survives a look at another tab. */}
-      <div hidden={tab !== "notes"}>
-        <Notes {...shared} />
-      </div>
       {!TABS.some(([path]) => path === tab) && <p className="note">There is no such part of the report.</p>}
       <p className="note">
         Made on {day(company.created)} from public data by fixed rules. AI only reads the news and writes the reasons. This isn't investment

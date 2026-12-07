@@ -5,9 +5,9 @@ import type { TabProps } from "./CompanyPage";
 import { Meter } from "./Meter";
 import { Outdated } from "./Outdated";
 
-/** What analysts, the press and other investors make of the company. */
+/** What analysts and other investors make of the company. */
 export function Street({ company, rebuild, busy }: TabProps) {
-  const { street, sentiment, rating } = company;
+  const { street, rating } = company;
   if (rating === null) return <Outdated part="Wall Street" rebuild={rebuild} busy={busy} />;
   return (
     <>
@@ -19,7 +19,6 @@ export function Street({ company, rebuild, busy }: TabProps) {
       ) : (
         <Consensus street={street} price={company.snapshot.price} />
       )}
-      <News sentiment={sentiment} company={company} />
       {street && <Estimates street={street} />}
       {street?.analysts === 0 && <Others street={street} />}
     </>
@@ -50,8 +49,8 @@ function Consensus({ street, price }: { street: Analysts; price: number }) {
           <Stat name="Upside to it" value={signedPercent(street.upside)} tone={toneOf(street.upside)}>
             Price {dollars(price, 2)}
           </Stat>
-          <Stat name="Targets of the last 90 days" value={street.recent_target === null ? "–" : dollars(street.recent_target, 2)}>
-            Average of {street.recent_targets}
+          <Stat name="Median target, last 90 days" value={street.recent_target === null ? "–" : dollars(street.recent_target, 2)}>
+            Latest of {street.recent_targets} firms
           </Stat>
           <Stat name="Analysts" value={String(street.analysts)} />
         </dl>
@@ -147,7 +146,9 @@ const STANCES: Record<Stance, string> = {
   "very negative": "loss",
 };
 
-function News({ sentiment, company }: { sentiment: Company["sentiment"]; company: Company }) {
+/** What the press makes of the company, as read by AI. */
+export function News({ company }: { company: Company }) {
+  const { sentiment } = company;
   if (sentiment === null || sentiment.reason !== null) {
     return (
       <section>

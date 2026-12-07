@@ -1,10 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { ForwardSummary, Metrics, OutOfSample, Report, Result, Robustness } from "../api";
 import { BacktesterPage } from "../backtester/BacktesterPage";
-import { findForward, ReportPage } from "./ReportPage";
+import { findForward, judge, ReportPage } from "./ReportPage";
 import { describeParameters } from "./Robustness";
 
 vi.mock("./TimeChart", () => ({ TimeChart: (props: { label: string }) => <div>{props.label}</div> }));
@@ -146,7 +146,9 @@ function open(path: string, answers: Record<string, unknown>) {
 // Robustness
 
 test("the checks are a tab of every backtest", async () => {
+  // The old address of the tab leads to the merged one.
   open("/backtests/r/robustness", {});
+  expect(await screen.findByRole("link", { name: "Validation", current: "page" })).toBeTruthy();
   expect(await screen.findByText(/lost money in 3% of them and ended ahead of SPY in 41%/)).toBeTruthy();
   const sure = screen.getByText(/97% confidence that the true one is above zero/).parentElement;
   expect(sure?.textContent).toContain("and 61% that it is above the 0.50 of SPY");
@@ -212,8 +214,9 @@ test("testing out of sample adds the result to the same report", async () => {
   });
   expect(await screen.findByText("Not tested yet")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Test on 1 Jan 2025 to now" }));
-  expect(await screen.findByRole("heading", { name: "Backtest against out-of-sample" })).toBeTruthy();
-  const row = screen.getByRole("row", { name: /^Sharpe ratio/ }) as HTMLTableRowElement;
+  const heading = await screen.findByRole("heading", { name: "Backtest against out-of-sample" });
+  const section = heading.closest("section") as HTMLElement;
+  const row = within(section).getByRole("row", { name: /^Sharpe ratio/ }) as HTMLTableRowElement;
   expect([...row.cells].map((cell) => cell.textContent)).toEqual(["Sharpe ratio", "0.60", "0.31"]);
   expect(await screen.findByText(/tested there once/)).toBeTruthy();
   expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
@@ -227,6 +230,26 @@ test("earlier looks of the same strategy are shown before another", async () => 
   ];
   open("/backtests/r/out-of-sample", { "/api/holdout": { start: "2025-01-01", uses } });
   expect(await screen.findByText(/tested there 2 times, first on 1 Oct 2026/)).toBeTruthy();
+});
+
+test("the summary reads the checks in one line", async () => {
+  open("/backtests/r", {});
+  const verdict = (await screen.findByRole("heading", { name: "Validation" })).closest("section");
+  expect(verdict?.textContent).toContain(judge(CHECKS).reason);
+  expect(verdict?.textContent).toContain("hasn't been tested out of sample yet");
+});
+
+test.each<[number | null, number, string]>([
+  [0.9, 0.97, "Holds up"],
+  [0.3, 0.97, "Mixed"],
+  [0.9, 0.85, "Mixed"],
+  [-0.1, 0.97, "Weak"],
+  [0.9, 0.5, "Weak"],
+])("a walk-forward Sharpe of %s with %s confidence is judged %s", (walk, sure, label) => {
+  const metrics = { ...CHECKS.metrics, sharpe: 1 };
+  const walked = CHECKS.walk_forward && { ...CHECKS.walk_forward, metrics: { ...metrics, sharpe: walk } };
+  const probabilistic = CHECKS.probabilistic && { ...CHECKS.probabilistic, probability: sure };
+  expect(judge({ ...CHECKS, metrics, walk_forward: walked, probabilistic }).label).toBe(label);
 });
 
 // Forward tests

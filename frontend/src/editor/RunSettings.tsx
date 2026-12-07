@@ -105,6 +105,16 @@ export function Reference() {
           </dl>
         </section>
       ))}
+      <section>
+        <h3>Data limits</h3>
+        <ul className="limits">
+          <li>Daily bars of US stocks and ETFs, from Yahoo Finance</li>
+          <li>Financials from SEC filings, usable the day after filing. No analyst estimates</li>
+          <li>Most delisted companies are missing, so results lean a little towards survivors</li>
+          <li>Libraries: numpy, pandas, SciPy, scikit-learn, CVXPY</li>
+          <li>Porting from QuantConnect: docs/porting-from-quantconnect.md</li>
+        </ul>
+      </section>
     </div>
   );
 }

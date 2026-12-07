@@ -6,6 +6,7 @@ import { CompanyPage } from "./companies/CompanyPage";
 import { CompanySearch } from "./companies/CompanySearch";
 import { ResearchPage } from "./companies/ResearchPage";
 import { DataPage } from "./DataPage";
+import { GuidePage } from "./GuidePage";
 import { HomePage } from "./HomePage";
 import { ForwardTestPage } from "./live/ForwardTestPage";
 import { ReportPage } from "./report/ReportPage";
@@ -18,6 +19,7 @@ const EditorPage = lazy(() => import("./editor/EditorPage"));
 const PARTS = [
   { name: "Backtester", path: "/backtester", also: ["/backtests/", "/strategies/", "/forward/"] },
   { name: "Research", path: "/research", also: [] },
+  { name: "Guide", path: "/guide", also: [] },
 ];
 
 /** Pages that existed before, and what replaced them. */
@@ -79,6 +81,7 @@ export function App() {
           <Route path="research" element={<ResearchPage />} />
           <Route path="research/:ticker/:tab?" element={<CompanyPage />} />
           <Route path="data" element={<DataPage />} />
+          <Route path="guide" element={<GuidePage />} />
           {Object.entries(MOVED).map(([path, to]) => (
             <Route key={path} path={path} element={<Navigate to={to} replace />} />
           ))}

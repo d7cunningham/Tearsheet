@@ -1,4 +1,4 @@
-"""A small made-up index for testing the score, with thirty companies in two sectors."""
+"""A small made-up index for testing the rating, with thirty companies in two sectors."""
 
 import zlib
 from pathlib import Path
@@ -7,12 +7,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from tearsheet.data.attention import VIEWS
 from tearsheet.data.cache import Cache
 from tearsheet.data.company import INDUSTRIES
 from tearsheet.data.edgar import FACT_COLUMNS
 from tearsheet.data.membership import MEMBERS
-from tearsheet.data.tone import HISTORY
 from tests.test_prices import price_frame
 
 COUNT = 30
@@ -80,32 +78,16 @@ def facts(ticker: str, until: int) -> pd.DataFrame:
 
 
 def write_universe(root: Path, end: str = "2016-06-30", drift: float = 0.0) -> Cache:
-    """Store everything the score needs, as if it had been downloaded on `end`."""
+    """Store everything the rating needs, as if it had been downloaded on `end`."""
     cache = Cache(root)
     last = pd.Timestamp(end)
     cache.write_companies({ticker: number(ticker) for ticker in TICKERS})
     cache.write_prices("SPY", price_frame([100.0] * len(pd.bdate_range("2010-01-01", end)),
                                           "2010-01-01"))  # fmt: skip
-    history, views = [], []
     for ticker in TICKERS:
         cache.write_prices(ticker, prices(ticker, end, drift))
         table = facts(ticker, last.year + 1)
         cache.write_facts(number(ticker), table[table["filed"] <= last])
-        for year in range(2009, last.year + 1):
-            filed = pd.Timestamp(f"{year}-02-01")
-            negative = int(300 - 200 * quality(ticker) + (year * number(ticker)) % 17)
-            history.append((number(ticker), filed, industry(ticker), 10_000, negative, 50, 100, 80))
-        if industry(ticker) == SHOP:
-            months = pd.date_range("2012-01-01", last, freq="MS")
-            growth = (1 + 0.02 * quality(ticker)) ** np.arange(len(months))
-            views.append(
-                pd.DataFrame({"ticker": ticker, "article": ticker, "month": months,
-                              "views": 5000 * growth})
-            )  # fmt: skip
-    columns = ["cik", "filed", "sic", "words", "negative", "positive", "uncertainty", "litigious"]
-    tone = pd.DataFrame(history, columns=columns)
-    cache.write_frame(HISTORY, tone[tone["filed"] <= last])
-    cache.write_frame(VIEWS, pd.concat(views))
     cache.write_frame(
         INDUSTRIES,
         pd.DataFrame(

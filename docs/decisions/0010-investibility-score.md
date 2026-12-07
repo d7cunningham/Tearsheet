@@ -1,7 +1,8 @@
 # 10. The investibility score, and a test of it
 
-Status: replaced in company reports by [note 11](0011-rating-and-target.md). The test is kept, as evidence, in the
-command line: `tearsheet score update` and `tearsheet score test`.
+Status: replaced in company reports by [note 11](0011-rating-and-target.md). The code that ran this test was removed
+on 2026-12-07 and is in the git history. Its list of the S&P 500's past members stays, as
+`tearsheet members update`, because backtests use it.
 
 ## Result
 
@@ -50,7 +51,7 @@ with and without later data.
 **Fifths are formed within each sector** and traded by the normal engine, with the same delay and costs. "All scored"
 is the fair comparison, because it has the same gaps in the data.
 
-**The holdout is separate.** The test stops at the end of 2024. `tearsheet score test --holdout` tests the time since then, and every look is recorded. It hasn't been used.
+**The holdout is separate.** The test stopped at the end of 2024, and the time since then was never looked at.
 
 **Reasons are templates filled with figures.** A measure in the best or worst fifth of its sector becomes a sentence. Nothing says buy or sell.
 

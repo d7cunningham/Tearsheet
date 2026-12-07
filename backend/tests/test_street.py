@@ -64,11 +64,12 @@ def test_analyst_tables() -> None:
         {"months_ago": 0, "buy": 15, "hold": 3, "sell": 1},
         {"months_ago": 1, "buy": 13, "hold": 4, "sell": 3},
     ]
+    # New Bank's older action is left out: only each firm's newest one is kept.
     actions = pd.DataFrame(
-        {"Firm": ["Old Bank", "New Bank"], "ToGrade": ["Hold", "Buy"], "FromGrade": ["", "Hold"],
-         "Action": ["main", "up"], "currentPriceTarget": [0.0, 130.0],
-         "priorPriceTarget": [0.0, 110.0]},
-        index=pd.to_datetime(["2026-01-05 14:00", "2026-02-20 09:30"]),
+        {"Firm": ["Old Bank", "New Bank", "New Bank"], "ToGrade": ["Hold", "Buy", "Hold"],
+         "FromGrade": ["", "Hold", "Hold"], "Action": ["main", "up", "main"],
+         "currentPriceTarget": [0.0, 130.0, 110.0], "priorPriceTarget": [0.0, 110.0, 110.0]},
+        index=pd.to_datetime(["2026-01-05 14:00", "2026-02-20 09:30", "2026-01-02 09:30"]),
     )  # fmt: skip
     newest, oldest = street.analyst_actions(actions)
     assert newest == {
@@ -147,15 +148,21 @@ def test_street_part_of_the_report(tmp_path: Path) -> None:
     cache.write_opinion(STREET, "AAA", figures)  # As for a peer, without the details.
     assert (build_street(cache, "AAA", 100.0, TODAY) or {})["counts"] == []
     actions = [
-        {"day": "2026-02-20", "target": 130.0},
-        {"day": "2026-02-10", "target": 140.0},
-        {"day": "2026-02-09", "target": None},
-        {"day": "2025-06-01", "target": 10.0},  # Too old to count.
+        {"day": "2026-02-20", "firm": "A", "target": 130.0},
+        {"day": "2026-02-10", "firm": "B", "target": 140.0},
+        {"day": "2026-02-09", "firm": "C", "target": None},
+        {"day": "2025-06-01", "firm": "D", "target": 10.0},  # Too old to count.
     ]
-    cache.write_opinion(STREET, "AAA", figures | {"actions": actions, "news": [{"title": "x"}]})
+    # A firm that restates a far lower target counts once, and the median keeps it from
+    # dragging the figure down.
+    repeats = [{"day": f"2026-02-1{n}", "firm": "E", "target": 25.0} for n in range(5)]
+    cache.write_opinion(
+        STREET, "AAA", figures | {"actions": actions + repeats, "news": [{"title": "x"}]}
+    )
     found = build_street(cache, "AAA", 100.0, TODAY)
     assert found is not None
-    assert (found["recent_targets"], found["recent_target"]) == (2, 135)
+    assert (found["recent_targets"], found["recent_target"]) == (3, 130)
+    assert [row["firm"] for row in found["actions"]] == ["A", "E", "B", "C", "D"]
     assert found["upside"] == pytest.approx(0.2)
     assert found["short_change"] == pytest.approx(0.1)
     assert "news" not in found

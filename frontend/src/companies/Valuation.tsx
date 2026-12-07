@@ -7,12 +7,12 @@ import {
   explainError,
   type ForecastYear,
   type ModelResult,
-  type Rating,
   valueCompany,
 } from "../api";
 import { day, dollars, money, percent, signedPercent, times } from "../format";
-import { Fact, Headings } from "../parts";
+import { Fact } from "../parts";
 import type { TabProps } from "./CompanyPage";
+import { TargetSteps } from "./TargetSteps";
 import { ValueRanges } from "./ValueRanges";
 
 const FIELDS: [keyof Assumptions, string, string][] = [
@@ -37,13 +37,14 @@ export function Valuation(props: TabProps) {
   const { valuation, rating } = company;
   return (
     <>
-      <div className="split">
-        {rating?.reason === null && <PriceTarget rating={rating} snapshot={company.snapshot} />}
+      {rating?.reason === null ? (
+        <TargetSteps company={company} rating={rating} />
+      ) : (
         <section>
           <h2>Estimates of value</h2>
           <ValueRanges company={company} />
         </section>
-      </div>
+      )}
       {valuation.reason === null ? (
         // A refreshed report has new figures to start from.
         <Model key={company.created} {...props} model={valuation} />
@@ -55,66 +56,6 @@ export function Valuation(props: TabProps) {
       )}
       <Peers {...props} />
     </>
-  );
-}
-
-/** How the estimates become one number. */
-function PriceTarget({ rating, snapshot }: { rating: Rating; snapshot: Company["snapshot"] }) {
-  const { price } = snapshot;
-  const drift = rating.cost_of_equity - snapshot.dividend_yield;
-  return (
-    <section>
-      <h2>Price target</h2>
-      <div className="scroll">
-        <table>
-          <Headings names={["Method", "Weight", "In 12 months"]} />
-          <tbody>
-            {rating.methods.map((method) => (
-              <tr key={method.name}>
-                <th scope="row" className="wrap">
-                  {method.name}
-                  <span className="hint">{method.detail}</span>
-                </th>
-                <td className="number">{percent(method.weight, 0)}</td>
-                <td className="number">{dollars(method.value)}</td>
-              </tr>
-            ))}
-            <tr className="total">
-              <th scope="row" className="wrap">
-                Fair value
-                <span className="hint">What the methods say a share should be worth, averaged by weight</span>
-              </th>
-              <td />
-              <td className="number">{dollars(rating.fair_value)}</td>
-            </tr>
-            <tr>
-              <th scope="row" className="wrap">
-                Price without any change in valuation
-                <span className="hint">
-                  {dollars(price, 2)} plus the {percent(rating.cost_of_equity)} a year that investors require, less
-                  dividends
-                </span>
-              </th>
-              <td />
-              <td className="number">{dollars(price * (1 + drift))}</td>
-            </tr>
-            <tr className="total">
-              <th scope="row" className="wrap">
-                12-month target
-                <span className="hint">Halfway between the two, where the price is expected to be</span>
-              </th>
-              <td />
-              <td className="number">{dollars(rating.target)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p className="note">
-        Fair value is an opinion of worth, and the target a forecast of the price. They differ because prices rarely move
-        all the way to fair value within a year.
-        {rating.wide && " The estimates are far apart here, so the target says less than usual."}
-      </p>
-    </section>
   );
 }
 
