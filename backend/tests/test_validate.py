@@ -12,6 +12,7 @@ from tearsheet.analytics.report import summary as backtest_summary
 from tearsheet.analytics.validation import best_variant
 from tearsheet.backtests import Request, Workspace, read_request, run_backtest
 from tearsheet.data.errors import DataError
+from tearsheet.data.membership import MEMBERS
 from tearsheet.engine.config import BacktestConfig, Costs
 from tearsheet.results import list_results
 from tearsheet.validate import WalkForward, add_checks, add_out_of_sample, run_validation
@@ -156,6 +157,19 @@ def test_holding_the_same_tickers_is_a_comparison(space: Workspace) -> None:
     assert held == pytest.approx(daily["metrics"]["annual_return"], abs=0.01)
     alone = request(source=PICK.replace('"AAA", "BBB"]\n    warmup', '"AAA"]\n    warmup'))
     assert run_backtest(space, alone)[0]["equal_weight"] is None
+
+
+def test_an_index_strategy_is_compared_with_the_members_of_the_day(space: Workspace) -> None:
+    stays = {
+        "ticker": ["AAA"], "cik": [0], "name": [""], "article": [""],
+        "start": [pd.Timestamp("2000-01-01")], "end": [pd.NaT],
+    }  # fmt: skip
+    space.cache.write_frame(MEMBERS, pd.DataFrame(stays))
+    source = PICK.replace("warmup = 5", 'warmup = 5\n    fundamentals = ["sp500_member"]')
+    report, _ = run_backtest(space, request(source=source))
+    # Only AAA was ever a member, so the comparison holds AAA alone, as the strategy does.
+    held = report["equal_weight"]["annual_return"]
+    assert held == pytest.approx(report["metrics"]["annual_return"], abs=0.005)
 
 
 def test_validation_without_a_grid_or_enough_history(space: Workspace) -> None:

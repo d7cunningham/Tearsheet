@@ -17,7 +17,7 @@ and some autocorrelation, so textbook errors make results look more certain than
 The regression is about 20 lines of NumPy, tested against values from statsmodels.
 
 **The page says when alpha is indistinguishable from zero.** A t-stat also assumes one strategy
-was tried. Correcting for many attempts (the deflated Sharpe ratio) comes in Phase 6.
+was tried. The validation tools ([decision 6](0006-validation.md)) show how many versions were tried.
 
 **Win rate counts whole positions, not trades.** A position runs from its first purchase until
 it is fully sold, and its profit includes dividends and costs. Monthly rebalancing creates many

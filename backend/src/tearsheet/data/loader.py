@@ -12,18 +12,26 @@ from tearsheet.data.concepts import ALL_TAGS, CONCEPTS
 from tearsheet.data.errors import DataError, NotCachedError
 from tearsheet.data.factors import risk_free_rate
 from tearsheet.data.fundamentals import Fundamentals
+from tearsheet.data.membership import MEMBERS
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.engine.market import MARKET_FIELDS, Market
 
 SHARES = "shares_outstanding"
 MARKET_CAP = "market_cap"
+MEMBER = "sp500_member"
+"""1 on days a ticker was in the S&P 500 and 0 on others, from Wikipedia's list of changes."""
 _UPDATE_GAP = pd.Timedelta(days=14)
 
-ITEMS = (*CONCEPTS, SHARES, MARKET_CAP)
+ITEMS = (*CONCEPTS, SHARES, MARKET_CAP, MEMBER)
 
 
 def load_fundamentals(cache: Cache, ticker: str, cik: int | None = None) -> Fundamentals:
-    """Return cached financials for one company, by its SEC number if that is known."""
+    """Return cached financials for one company, by its SEC number if that is known.
+
+    A ticker the SEC was found to have none for, such as an ETF, gets empty ones.
+    """
+    if ticker in cache.read_without_financials():
+        return Fundamentals(pd.DataFrame(columns=["tag", "unit", "start", "end", "value", "filed"]))
     if cik is None:
         cik = cache.read_companies().get(ticker)
     if cik is None or not cache.has_facts(cik):
@@ -106,18 +114,21 @@ def load_market(
 
     days = [day.date() for day in dates]
     extra = {item: np.full((len(dates), len(names)), np.nan) for item in fundamentals}
-    if fundamentals:
+    if MEMBER in fundamentals:
+        extra[MEMBER] = _membership(cache, names, dates)
+    financial = [item for item in fundamentals if item != MEMBER]
+    if financial:
         for column, name in enumerate(names):
             company, splits = load_fundamentals(cache, name), load_splits(cache, name)
-            for item in fundamentals:
+            for item in financial:
                 source = SHARES if item == MARKET_CAP else item
                 values = company.daily(source, days, splits)
                 if item == MARKET_CAP:
                     values = values * matrices["close"][:, column]
                 extra[item][:, column] = values
 
-    if start is None and fundamentals:
-        reported = np.concatenate([np.isfinite(values) for values in extra.values()], axis=1)
+    if start is None and financial:
+        reported = np.concatenate([np.isfinite(extra[item]) for item in financial], axis=1)
         reported = reported[:, reported.any(axis=0)]  # Ignore what is never available.
         skip = max(0, int(reported.argmax(axis=0).max(initial=0)) - warmup)
         dates = dates[skip:]
@@ -132,3 +143,21 @@ def load_market(
         first_bar=warmup,
         **matrices,
     )
+
+
+def _membership(
+    cache: Cache, names: Sequence[str], dates: pd.DatetimeIndex
+) -> npt.NDArray[np.float64]:
+    """Mark the days on which each ticker was in the S&P 500."""
+    if not cache.has_frame(MEMBERS):
+        raise DataError("The S&P 500's past members aren't downloaded. Run: tearsheet score update")
+    members = cache.read_frame(MEMBERS)
+    flags = np.zeros((len(dates), len(names)))
+    column = {name: i for i, name in enumerate(names)}
+    for ticker, start, end in zip(members["ticker"], members["start"], members["end"], strict=True):
+        if ticker in column:
+            during = dates >= start
+            if not pd.isna(end):
+                during &= dates < end
+            flags[during, column[ticker]] = 1.0
+    return flags

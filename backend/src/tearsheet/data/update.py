@@ -46,6 +46,7 @@ def update_fundamentals(cache: Cache, client: EdgarClient, tickers: Sequence[str
     # Keep companies that have since left the SEC's current list.
     companies = cache.read_companies() | client.companies()
     cache.write_companies(companies)
+    without = cache.read_without_financials()
     results = []
     for raw in tickers:
         try:
@@ -57,6 +58,7 @@ def update_fundamentals(cache: Cache, client: EdgarClient, tickers: Sequence[str
                 [client.facts(number) for number in (cik, *PREDECESSORS.get(cik, ()))]
             )
             cache.write_facts(cik, facts)
+            without.discard(ticker)
             message = f"{len(facts):,} values, latest filed {facts['filed'].max().date()}"
             if _looks_incomplete(cache, ticker, facts):
                 message += (
@@ -65,9 +67,11 @@ def update_fundamentals(cache: Cache, client: EdgarClient, tickers: Sequence[str
                 )
             results.append(Update(ticker, "financials", True, message))
         except NoFundamentalsError as error:
+            without.add(ticker)
             results.append(Update(raw, "financials", True, f"none ({error}). Normal for ETFs."))
         except DataError as error:
             results.append(Update(raw, "financials", False, str(error)))
+    cache.write_without_financials(without)
     return results
 
 

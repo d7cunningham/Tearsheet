@@ -17,7 +17,7 @@ from tearsheet.analytics.validation import excess_returns, sharpe_stats
 from tearsheet.data.cache import Cache
 from tearsheet.data.errors import DataError
 from tearsheet.data.factors import risk_free_rate
-from tearsheet.data.loader import load_market
+from tearsheet.data.loader import MEMBER, load_market
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.engine.backtest import run_weights
 from tearsheet.engine.config import BacktestConfig
@@ -27,6 +27,8 @@ from tearsheet.engine.runner import Limits, StrategyInfo, describe_strategy, run
 from tearsheet.engine.serialize import config_from
 from tearsheet.reports import ReportStore
 from tearsheet.research_log import ResearchLog, result_version, version_key
+
+_LISTED_GAPS = 10
 
 
 @dataclass(frozen=True)
@@ -170,11 +172,14 @@ def _equal_weight(market: Market, config: BacktestConfig) -> pd.Series | None:
     """Return an account that held every ticker in equal parts, rebalanced monthly.
 
     People pick tickers they know did well. Comparing with the same tickers shows how much of a
-    result comes from that choice and how much from the strategy's decisions.
+    result comes from that choice and how much from the strategy's decisions. A strategy that
+    reads S&P 500 membership is compared with the members of the day instead.
     """
     if len(market.tickers) < 2:
         return None
     priced = np.isfinite(market.close)
+    if MEMBER in market.extra:
+        priced &= market.extra[MEMBER] > 0
     weights = priced / np.maximum(1, priced.sum(axis=1, keepdims=True))
     weights *= min(1.0, config.max_leverage)
     return run_weights(weights, market, config, "monthly").equity_curve
@@ -203,13 +208,22 @@ def _out_of_date(cache: Cache, market: Market, end: date | None) -> list[str]:
 
 
 def _missing_fundamentals(market: Market) -> list[str]:
-    """Point out tickers a strategy could barely consider because their financials are absent."""
+    """Point out tickers a strategy could barely consider because their financials are absent.
+
+    With S&P 500 membership loaded, only the days a ticker was in the index count.
+    """
     priced = np.isfinite(market.close[market.first_bar :])
+    if MEMBER in market.extra:
+        priced &= market.extra[MEMBER][market.first_bar :] > 0
     messages = []
     for item, values in market.extra.items():
+        if item == MEMBER:
+            continue
         missing = priced & np.isnan(values[market.first_bar :])
         share = missing.sum(axis=0) / np.maximum(1, priced.sum(axis=0))
         gaps = [f"{t} ({s:.0%})" for t, s in zip(market.tickers, share, strict=True) if s > 0.1]
+        if len(gaps) > _LISTED_GAPS:
+            gaps = [*gaps[:_LISTED_GAPS], f"{len(gaps) - _LISTED_GAPS} others"]
         if gaps:
             messages.append(f"{item} is missing on many trading days for {', '.join(gaps)}.")
     return messages

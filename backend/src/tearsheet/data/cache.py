@@ -141,6 +141,21 @@ class Cache:
         companies: dict[str, int] = json.loads(path.read_text(encoding="utf-8"))
         return companies
 
+    def write_without_financials(self, tickers: set[str]) -> None:
+        """Store the tickers the SEC has no financials for, such as ETFs."""
+        path = self.root / "no_financials.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(sorted(tickers)), encoding="utf-8")
+        os.replace(temporary, path)
+
+    def read_without_financials(self) -> set[str]:
+        """Return the tickers the SEC was found to have no financials for."""
+        path = self.root / "no_financials.json"
+        if not path.exists():
+            return set()
+        return set(json.loads(path.read_text(encoding="utf-8")))
+
     def has_frame(self, name: str) -> bool:
         """Whether a reference table has been stored."""
         return (self.root / f"{name}.parquet").exists()

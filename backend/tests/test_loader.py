@@ -10,6 +10,7 @@ import pytest
 from tearsheet.data.cache import Cache
 from tearsheet.data.errors import DataError, NotCachedError
 from tearsheet.data.loader import load_market, load_splits
+from tearsheet.data.membership import MEMBERS
 from tests.test_prices import price_frame
 
 
@@ -85,6 +86,7 @@ def test_splits(cache: Cache) -> None:
         ({"tickers": ["OLD", "NEW"], "end": date(2024, 1, 3)}, "Some tickers have no prices"),
         ({"tickers": ["OLD"], "start": date(2030, 1, 1)}, "enough price history"),
         ({"tickers": ["OLD"], "warmup": 40}, "enough price history"),
+        ({"tickers": ["OLD"], "fundamentals": ["sp500_member"]}, "tearsheet score update"),
     ],
 )
 def test_bad_requests(cache: Cache, arguments: dict[str, object], message: str) -> None:
@@ -95,6 +97,36 @@ def test_bad_requests(cache: Cache, arguments: dict[str, object], message: str) 
 def test_missing_financials_explain_what_to_run(cache: Cache) -> None:
     with pytest.raises(NotCachedError, match="tearsheet data update OLD"):
         load_market(cache, ["OLD"], fundamentals=["net_income"])
+
+
+def test_tickers_the_sec_has_no_financials_for_get_none(cache: Cache) -> None:
+    cache.write_without_financials({"OLD"})
+    market = load_market(cache, ["OLD"], fundamentals=["net_income", "market_cap"])
+    assert np.isnan(market.extra["net_income"]).all()
+    assert np.isnan(market.extra["market_cap"]).all()
+
+
+def test_index_membership_is_marked_on_each_day(cache: Cache) -> None:
+    stays = {
+        "ticker": ["OLD", "NEW", "OLD"], "cik": [0, 0, 0], "name": ["", "", ""],
+        "article": ["", "", ""],
+        "start": pd.to_datetime(["2024-01-05", "2024-01-10", "2024-02-12"]),
+        "end": [pd.Timestamp("2024-01-20"), pd.NaT, pd.Timestamp("2024-02-14")],
+    }  # fmt: skip
+    cache.write_frame(MEMBERS, pd.DataFrame(stays))
+    # No financials are needed for membership.
+    market = load_market(
+        cache, ["OLD", "NEW"], start=date(2024, 1, 1), fundamentals=["sp500_member"]
+    )
+    days = market.dates
+    joined, left = days >= np.datetime64("2024-01-05"), days >= np.datetime64("2024-01-20")
+    again = (days >= np.datetime64("2024-02-12")) & (days < np.datetime64("2024-02-14"))
+    assert market.extra["sp500_member"][:, 0].tolist() == ((joined & ~left) | again).tolist()
+    # A member is marked even on days without a price.
+    assert (
+        market.extra["sp500_member"][:, 1].tolist()
+        == (days >= np.datetime64("2024-01-10")).tolist()
+    )
 
 
 def test_market_cap_is_steady_through_a_split(cache: Cache) -> None:

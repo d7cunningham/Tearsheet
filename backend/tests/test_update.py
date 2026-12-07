@@ -69,6 +69,7 @@ def sec(request: httpx2.Request) -> httpx2.Response:
 def test_fundamentals_outcomes(tmp_path: Path) -> None:
     cache = Cache(tmp_path)
     client = EdgarClient("Test", httpx2.MockTransport(sec), backoff=0)
+    cache.write_without_financials({"A"})
     results = {
         r.ticker: r for r in update_fundamentals(cache, client, ["A", "ETF", "BAD", "UNLISTED"])
     }
@@ -78,6 +79,8 @@ def test_fundamentals_outcomes(tmp_path: Path) -> None:
     assert results["ETF"].ok
     assert results["UNLISTED"].ok
     assert not results["BAD"].ok
+    # Backtests then treat the funds as having no financials, instead of as not downloaded.
+    assert cache.read_without_financials() == {"ETF", "UNLISTED"}
 
 
 def test_companies_that_leave_the_sec_list_are_remembered(tmp_path: Path) -> None:
