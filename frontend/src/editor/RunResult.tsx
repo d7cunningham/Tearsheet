@@ -124,7 +124,7 @@ function Brief({ id, report, logs }: { id: string; report: Report; logs: string 
           {theirs && `${benchmark.ticker} ${percent(theirs.max_drawdown.depth)}`}
         </Stat>
         <Stat name="Walk-forward Sharpe" value={decimal(checks?.walk_forward?.metrics.sharpe)} />
-        <Stat name="Deflated Sharpe ratio" value={percent(checks?.deflated?.probability, 0)} />
+        <Stat name="Probabilistic Sharpe ratio" value={percent(checks?.probabilistic?.probability, 0)} />
       </dl>
       <TimeChart label="Account value over time" dates={series.dates} lines={lines} format={wholeDollars} height={260} logo />
       <Warnings items={report.warnings} />

@@ -10,6 +10,7 @@ import pandas as pd
 from tearsheet.data.cache import Cache
 from tearsheet.data.concepts import ALL_TAGS, CONCEPTS
 from tearsheet.data.errors import DataError, NotCachedError
+from tearsheet.data.factors import risk_free_rate
 from tearsheet.data.fundamentals import Fundamentals
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.engine.market import MARKET_FIELDS, Market
@@ -127,6 +128,7 @@ def load_market(
         dates=dates.to_numpy().astype("datetime64[D]"),
         tickers=tuple(names),
         extra=extra,
+        cash_rate=risk_free_rate(cache.read_factors(), dates).to_numpy(),
         first_bar=warmup,
         **matrices,
     )

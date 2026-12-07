@@ -330,12 +330,56 @@ function open(path: string, company = COMPANY, respond: (url: string, body: unkn
 const posted = (fetch: ReturnType<typeof open>, url: string) =>
   fetch.mock.calls.filter(([called, options]) => called === url && options?.body).map(([, o]) => JSON.parse(o?.body as string));
 
-test("creating a report opens it", async () => {
-  const fetch = open("/research");
-  fireEvent.change(screen.getByLabelText("Ticker"), { target: { value: "aaa" } });
+const APPLES = [
+  { ticker: "AAPL", name: "Apple Inc.", sure: true },
+  { ticker: "APLE", name: "Apple Hospitality", sure: true },
+];
+
+/** Opens the list of reports, with a search that always finds the same companies, and types a name. */
+function type(text: string, found: unknown) {
+  const fetch = open("/research", COMPANY, (url) => (url.startsWith("/api/companies/search") ? found : undefined));
+  const box = screen.getByRole("combobox");
+  fireEvent.change(box, { target: { value: text } });
+  return { fetch, box };
+}
+
+test("a report can be created from a company's name", async () => {
+  const { fetch } = type("apple", APPLES);
   fireEvent.click(screen.getByRole("button", { name: "Create report" }));
   expect(await screen.findByRole("heading", { name: "Example Inc AAA" })).toBeTruthy();
-  expect(posted(fetch, "/api/companies")).toEqual([{ ticker: "AAA" }]);
+  expect(posted(fetch, "/api/companies")).toEqual([{ ticker: "AAPL" }]);
+});
+
+test("another suggestion can be chosen with the keyboard", async () => {
+  const { fetch, box } = type("apple", APPLES);
+  expect(await screen.findAllByRole("option")).toHaveLength(2);
+  fireEvent.keyDown(box, { key: "ArrowDown" });
+  expect(screen.getByRole("option", { selected: true }).textContent).toContain("Apple Hospitality");
+  fireEvent.submit(screen.getByRole("search"));
+  await waitFor(() => expect(posted(fetch, "/api/companies")).toEqual([{ ticker: "APLE" }]));
+});
+
+test("clicking a suggestion fills it in and starts nothing yet", async () => {
+  const { fetch, box } = type("apple", APPLES);
+  fireEvent.click(await screen.findByRole("option", { name: /Hospitality/ }));
+  expect((box as HTMLInputElement).value).toBe("APLE");
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(posted(fetch, "/api/companies")).toEqual([]);
+});
+
+test("a guess at a misspelled name has to be confirmed", async () => {
+  const { fetch } = type("aplle", [{ ...APPLES[0], sure: false }]);
+  fireEvent.submit(screen.getByRole("search"));
+  expect(await screen.findByRole("option", { name: /Apple Inc/ })).toBeTruthy();
+  expect(posted(fetch, "/api/companies")).toEqual([]);
+  fireEvent.submit(screen.getByRole("search"));
+  await waitFor(() => expect(posted(fetch, "/api/companies")).toEqual([{ ticker: "AAPL" }]));
+});
+
+test("a ticker still works when the search doesn't", async () => {
+  const { fetch } = type("aaa", new Response(null, { status: 500 }));
+  fireEvent.submit(screen.getByRole("search"));
+  await waitFor(() => expect(posted(fetch, "/api/companies")).toEqual([{ ticker: "aaa" }]));
 });
 
 test("a report can be deleted from the list", async () => {

@@ -15,7 +15,6 @@ from tearsheet.research.reasons import show
 from tearsheet.research.score import BY_NAME
 
 REASONS = "reasons"
-PRICE = "Price"
 
 _BETTER = 60.0
 # Pulls on the score in points, and on the target relative to the price, that aren't worth a word.
@@ -77,11 +76,12 @@ def facts_of(report: dict[str, Any]) -> str:
         "is a typical similar company:",
     ]
     known = [part for part in rating["components"] if part["score"] is not None]
-    for part in sorted(known, key=lambda part: -abs(pulls[part["label"]])):
-        effect = _effect(pulls[part["label"]], _LITTLE_SCORE)
+    parts = {part["label"]: part for part in known}
+    for label in _most_telling(pulls, _LITTLE_SCORE):
+        part = parts[label]
+        effect = _effect(pulls[label], _LITTLE_SCORE)
         lines.append(
-            f"- {part['label']}: {_VERBS[effect]}. Scores {part['score']:.0f}. "
-            f"{part['description']}."
+            f"- {label}: {_VERBS[effect]}. Scores {part['score']:.0f}. {part['description']}."
         )
         if part["name"] == "valuation":
             lines.append(
@@ -97,53 +97,28 @@ def facts_of(report: dict[str, Any]) -> str:
             place = "" if m["percentile"] is None else f", {_place(m['percentile'])}"
             lines.append(f"  - {m['label']}: {show(measure, m['value'])}{middle}{place}")
     lines += ["", "Methods and their effect on the target, with the value each gives in 12 months:"]
-    for method in sorted(rating["methods"], key=lambda method: -abs(pushes[method["name"]])):
-        effect = _effect(pushes[method["name"]], _LITTLE_VALUE)
+    methods = {method["name"]: method for method in rating["methods"]}
+    for name in _most_telling(pushes, _LITTLE_VALUE):
+        method, effect = methods[name], _effect(pushes[name], _LITTLE_VALUE)
         lines.append(
-            f"- {method['name']}: {_VERBS[effect]}. ${method['value']:,.0f}, "
+            f"- {name}: {_VERBS[effect]}. ${method['value']:,.0f}, "
             f"{_against(method['value'], price)}. {method['detail']}."
         )
-    lines += _model(report["valuation"])
-    lines += _others(report)
     return "\n".join(lines)
 
 
-def _model(valuation: dict[str, Any]) -> list[str]:
-    if valuation["reason"] is not None:
-        return ["", f"Cash flow model: not used. {valuation['reason']}"]
-    a = valuation["assumptions"]
-    lines = [
-        "",
-        f"Cash flow model: revenue grows {_signed(a['first_growth'])} in year one, "
-        f"{_signed(a['second_growth'])} in year two and {_signed(a['growth'])} a year in years "
-        f"three to five. Operating margin goes from {valuation['start']['margin']:.1%} now to "
-        f"{a['margin']:.1%}. Discount rate {a['wacc']:.1%}.",
-    ]
-    if valuation["implied_growth"] is not None:
-        lines.append(
-            "What today's price already assumes: under this model, it is only justified if revenue "
-            f"grows {_signed(valuation['implied_growth'])} a year for five years."
-        )
-    return lines
+def _most_telling(pulls: dict[str, float], little: float) -> list[str]:
+    """Return the two strongest pulls, and the strongest one the other way if those agree.
 
-
-def _others(report: dict[str, Any]) -> list[str]:
-    lines = []
-    street, sentiment = report["street"], report["sentiment"]
-    if street and street["target"]:
-        lines.append(
-            f"Wall Street: {street['analysts']} analysts, average target ${street['target']:,.0f}, "
-            f"{_against(street['target'], report['snapshot']['price'])}."
-        )
-        if street["rating"]:
-            lines[-1] += (
-                f" Average rating {street['rating']:.1f}, from 1, strong buy, to 5, strong sell."
-            )
-    if sentiment["reason"] is None:
-        lines.append(f"News summary: {sentiment['summary']}")
-    flags = [c["detail"] for c in report["filings"]["quality"] if c["status"] == "flag"]
-    lines += [f"Earnings quality flag, not part of the score: {detail}" for detail in flags]
-    return ["", *lines] if lines else []
+    The model is only asked about these, and everything it reads costs money.
+    """
+    ranked = sorted(pulls, key=lambda name: -abs(pulls[name]))
+    chosen = ranked[:2]
+    directions = {_effect(pulls[name], little) for name in chosen}
+    if len(directions) == 1:
+        against = {"raises": "lowers", "lowers": "raises"}.get(*directions)
+        chosen += [n for n in ranked[2:] if _effect(pulls[n], little) == against][:1]
+    return chosen
 
 
 def _against(value: float, price: float) -> str:
@@ -200,13 +175,8 @@ def check(
     return [
         _MINUS.sub("\N{MINUS SIGN}", statement.text.strip())
         for statement in statements
-        if (
-            statement.subject == PRICE
-            or (
-                statement.subject in pulls
-                and statement.effect == _effect(pulls[statement.subject], little)
-            )
-        )
+        if statement.subject in pulls
+        and statement.effect == _effect(pulls[statement.subject], little)
         and not _ADVICE.search(statement.text)
         and all(_is_known(number, known) for number in _numbers(statement.text))
     ]

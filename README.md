@@ -48,7 +48,7 @@ The same thing from the command line:
 
 ```sh
 make data TICKERS="SPY"
-make backtest STRATEGY=trend_spy ARGS="--start 2005-01-01"
+make backtest STRATEGY=sector_momentum ARGS="--start 2005-01-01"
 ```
 
 This prints a summary and saves the same report. Reports include drawdowns,
@@ -93,7 +93,8 @@ runs these checks:
 |---|---|
 | Walk-forward analysis | Performance when parameters are chosen on past data only |
 | Bootstrap simulation | The range of outcomes across 2,000 resampled histories, and how often it beats SPY |
-| Deflated Sharpe ratio | Confidence in the Sharpe ratio, given how many versions were tried |
+| Probabilistic Sharpe ratio | Confidence that the true Sharpe ratio is above zero, and above SPY's |
+| Trading costs | The same strategy if each trade cost between 0 and 50 basis points |
 
 ![The robustness part of a backtest](docs/images/robustness.png)
 
@@ -124,7 +125,7 @@ marks those days as late.
 ## Create a company report
 
 Company reports need the SEC contact described above. Open <http://localhost:8080/research> and enter
-a ticker. Any US-listed company that files a 10-K works, in the S&P 500 or not. A new one takes a
+a company's name or ticker. Any US-listed company that files a 10-K works, in the S&P 500 or not. A new one takes a
 minute or so, because similar companies are downloaded too.
 
 ![A company report: rating, price target and the components behind them](docs/images/company.png)

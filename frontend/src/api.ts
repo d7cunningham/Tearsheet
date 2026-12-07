@@ -4,6 +4,13 @@ export interface Health {
   storage_writable: boolean;
 }
 
+/** A listed company. `sure` is false if its name is only similar to what was typed. */
+export interface Listing {
+  ticker: string;
+  name: string;
+  sure: boolean;
+}
+
 /** A line in the list of saved backtests. */
 export interface Result {
   id: string;
@@ -79,6 +86,8 @@ export interface Report {
     fill_at: "open" | "close";
     delay: number;
     max_leverage: number;
+    /** Missing in results from before cash could earn interest. */
+    cash_interest?: boolean;
     costs: { spread_bps: number; slippage_bps: number };
   };
   warnings: string[];
@@ -89,6 +98,8 @@ export interface Report {
     turnover: number;
     costs: number;
     financing: number;
+    /** Missing in reports from before cash earned interest. */
+    interest?: number;
     exposure: number;
     closed_positions: number;
     win_rate: number | null;
@@ -109,6 +120,8 @@ export interface Report {
     beta: number | null;
     correlation: number | null;
   } | null;
+  /** The same tickers in equal parts. Missing with a single ticker and in older reports. */
+  equal_weight?: Metrics | null;
   attribution: Attribution | null;
   /** Missing in portfolios, and in backtests from before every one was checked. */
   robustness?: Robustness | { reason: string };
@@ -212,7 +225,17 @@ export interface Robustness {
     chance_of_beating_benchmark: number | null;
     series: { dates: string[]; actual: number[]; low: number[]; middle: number[]; high: number[] };
   };
-  deflated: { sharpe: number; threshold: number; probability: number; trials: number } | null;
+  /** Confidence that the true Sharpe ratio is above zero, and above the benchmark's. Null if the
+   * strategy never traded. This and the costs are missing in older reports. */
+  probabilistic?: {
+    sharpe: number;
+    probability: number;
+    benchmark_sharpe: number | null;
+    benchmark_probability: number | null;
+    versions: number;
+  } | null;
+  /** The same strategy if each trade cost this much. */
+  costs?: { cost_bps: number; metrics: Metrics }[];
 }
 
 /** The same strategy on the final period, which no backtest sees. */
@@ -760,6 +783,10 @@ export const stopForwardTest = (test: string) => send<ForwardSummary>("POST", `/
 export const deleteForwardTest = (test: string) => send<void>("DELETE", `/api/forward/${id(test)}`);
 
 export const fetchCompanies = (signal?: AbortSignal) => get<CompanySummary[]>("/api/companies", signal);
+
+/** Companies whose name or ticker fits what was typed, likeliest first. */
+export const searchCompanies = (text: string, signal?: AbortSignal) =>
+  get<Listing[]>(`/api/companies/search?q=${encodeURIComponent(text)}`, signal);
 
 export const fetchCompany = (ticker: string, signal?: AbortSignal) =>
   get<Company>(`/api/companies/${id(ticker)}`, signal);

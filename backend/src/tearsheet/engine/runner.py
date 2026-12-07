@@ -94,15 +94,21 @@ def run_strategy(
 
 
 def run_variants(
-    source: str, market: Market, config: BacktestConfig, limits: Limits | None = None
+    source: str,
+    market: Market,
+    config: BacktestConfig,
+    limits: Limits | None = None,
+    costs: Sequence[float] = (),
 ) -> npt.NDArray[np.float64]:
     """Backtest every variant of a strategy.
 
-    Returns daily account values from the first trading bar, with one column per variant.
+    Returns daily account values from the first trading bar, with one column per variant. After
+    those come the default version's values if each trade cost `costs` basis points instead.
     """
     with _job(source) as job:
         serialize.write_market(market, job / "market.npz")
         serialize.write_config(config, job / "config.json")
+        (job / "costs.json").write_text(json.dumps(list(costs)), encoding="utf-8")
         _execute("variants", job, limits or Limits())
         curves: npt.NDArray[np.float64] = np.load(job / "curves.npy", allow_pickle=False)
         return curves

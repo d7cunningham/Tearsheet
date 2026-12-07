@@ -7,9 +7,8 @@
   --text: #f5f6f7;
   --muted: #989ca3;
   --green: #00c805;
-  --red: #ff5000;
+  --red: #ff3b3b;
   --amber: #f0934b;
-  --accent: #ffc828;
   --corner: 2px;
   --bar: 3.9rem;
 
@@ -53,8 +52,8 @@ body::before {
   pointer-events: none;
   content: "";
   background:
-    radial-gradient(60rem 34rem at 12% -14rem, rgb(255 200 40 / 17%), transparent 70%),
-    radial-gradient(64rem 38rem at 92% -16rem, rgb(0 200 5 / 14%), transparent 70%);
+    radial-gradient(60rem 34rem at 12% -14rem, rgb(0 200 5 / 17%), transparent 70%),
+    radial-gradient(64rem 38rem at 92% -16rem, rgb(255 59 59 / 22%), transparent 70%);
 }
 
 h1 {
@@ -89,7 +88,7 @@ a:hover {
 a:focus-visible,
 button:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--green);
   outline-offset: 2px;
 }
 
@@ -166,10 +165,14 @@ pre {
 .brand svg {
   width: 1.385rem;
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--green);
   stroke-width: 2.75;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.brand .fall {
+  stroke: var(--red);
 }
 
 .topbar nav {
@@ -188,8 +191,8 @@ pre {
 .topbar nav a[aria-current],
 .tabs a[aria-current] {
   color: var(--text);
-  background: linear-gradient(0deg, rgb(255 200 40 / 24%), transparent 75%);
-  box-shadow: inset 0 -2px var(--accent);
+  background: linear-gradient(0deg, rgb(0 200 5 / 24%), transparent 75%);
+  box-shadow: inset 0 -2px var(--green);
 }
 
 .search {
@@ -207,8 +210,56 @@ pre {
   border-radius: var(--corner);
 }
 
+.finder {
+  position: relative;
+  display: block;
+}
+
+.finder ul {
+  position: absolute;
+  top: calc(100% + 0.308rem);
+  right: 0;
+  left: 0;
+  z-index: 6;
+  min-width: 21rem;
+  overflow: hidden;
+  font-size: 1rem;
+  color: var(--text);
+  background: #16181b;
+  border: 1px solid var(--edge);
+  border-radius: var(--corner);
+  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 60%);
+}
+
+.search .finder ul {
+  left: auto;
+}
+
+.finder li {
+  display: flex;
+  gap: 0.923rem;
+  padding: 0.538rem 0.923rem;
+  cursor: pointer;
+}
+
+.finder li[aria-selected="true"] {
+  background: rgb(0 200 5 / 16%);
+  box-shadow: inset 2px 0 var(--green);
+}
+
+.finder li strong {
+  flex: 0 0 4.6rem;
+}
+
+.finder li span {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .search input:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--green);
   outline: 0;
 }
 
@@ -290,7 +341,7 @@ main section,
 }
 
 .quote:has(.hero-detail .loss) {
-  --light: rgb(255 80 0 / 17%);
+  --light: rgb(255 59 59 / 17%);
 }
 
 .quote:has(.hero .badge) {
@@ -302,7 +353,7 @@ main section,
 }
 
 .quote:has(.hero .badge.loss) {
-  --light: rgb(255 80 0 / 17%);
+  --light: rgb(255 59 59 / 17%);
 }
 
 .quote {
@@ -494,7 +545,7 @@ main section,
 }
 
 .badge.loss {
-  background: linear-gradient(90deg, rgb(255 80 0 / 34%), rgb(255 80 0 / 14%));
+  background: linear-gradient(90deg, rgb(255 59 59 / 34%), rgb(255 59 59 / 14%));
   box-shadow: inset 2px 0 var(--red);
 }
 
@@ -919,7 +970,7 @@ section:has(> .chart) {
 }
 
 .meter-fill.loss {
-  --tone: 255 80 0;
+  --tone: 255 59 59;
 }
 
 .meter-value {
@@ -999,10 +1050,6 @@ section:has(> .chart) {
   background: linear-gradient(90deg, rgb(255 255 255 / 20%), rgb(255 255 255 / 44%));
 }
 
-.ranges-middle.price {
-  background: var(--accent);
-}
-
 .ranges-middle {
   top: calc(50% - 0.615rem);
   width: 0.308rem;
@@ -1011,6 +1058,22 @@ section:has(> .chart) {
   background: var(--text);
   border-radius: var(--corner);
   box-shadow: 0 0 0 2px var(--tile);
+}
+
+.ranges-track.gain .ranges-middle {
+  background: var(--green);
+}
+
+.ranges-track.loss .ranges-middle {
+  background: var(--red);
+}
+
+.ranges-track.gain .ranges-bar {
+  background: linear-gradient(90deg, rgb(0 200 5 / 16%), rgb(0 200 5 / 46%));
+}
+
+.ranges-track.loss .ranges-bar {
+  background: linear-gradient(90deg, rgb(255 59 59 / 16%), rgb(255 59 59 / 46%));
 }
 
 .columns-grid {
@@ -1054,7 +1117,12 @@ section:has(> .chart) {
 
 .column-slot:last-child .column,
 .column-slot:hover .column {
-  background: linear-gradient(180deg, var(--accent), rgb(255 200 40 / 30%));
+  background: linear-gradient(180deg, var(--green), rgb(0 200 5 / 30%));
+}
+
+.column-slot:last-child .column.below,
+.column-slot:hover .column.below {
+  background: linear-gradient(180deg, rgb(255 59 59 / 30%), var(--red));
 }
 
 .column-tip {
@@ -1127,15 +1195,15 @@ section:has(> .chart) {
 }
 
 .button.primary {
-  color: #0a0c00;
-  background: linear-gradient(180deg, #ffd95a, #ffb800);
+  color: #001a01;
+  background: linear-gradient(180deg, #2be32f, #00b804);
   border-color: transparent;
-  box-shadow: 0 0 1.231rem rgb(255 200 40 / 24%);
+  box-shadow: 0 0 1.231rem rgb(0 200 5 / 24%);
 }
 
 .button.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #ffe68a, #ffc828);
-  box-shadow: 0 0 1.692rem rgb(255 200 40 / 42%);
+  background: linear-gradient(180deg, #5cf05f, #00c805);
+  box-shadow: 0 0 1.692rem rgb(0 200 5 / 42%);
 }
 
 .button:disabled {
@@ -1187,7 +1255,7 @@ section:has(> .chart) {
 
 .text-button.danger {
   font-weight: 600;
-  color: #ff7a3d;
+  color: #ff6b6b;
 }
 
 .quote .delete .text-button {
@@ -1199,8 +1267,8 @@ section:has(> .chart) {
 }
 
 .quote .delete .text-button:hover {
-  color: #ff7a3d;
-  border-color: rgb(255 80 0 / 45%);
+  color: #ff6b6b;
+  border-color: rgb(255 59 59 / 45%);
 }
 
 .delete {
@@ -1224,6 +1292,10 @@ section:has(> .chart) {
   align-items: flex-end;
 }
 
+.form.inline .field {
+  flex: 0 1 24rem;
+}
+
 .form.inline label {
   flex: 1 1 18.462rem;
   max-width: 32.308rem;
@@ -1237,7 +1309,8 @@ section:has(> .chart) {
   height: 2.462rem;
 }
 
-.form label {
+.form label,
+.form .field {
   display: flex;
   flex-direction: column;
   gap: 0.308rem;
@@ -1269,8 +1342,8 @@ section:has(> .chart) {
 }
 
 .form :is(input, select, textarea):focus-visible {
-  outline: 1px solid var(--accent);
-  border-color: var(--accent);
+  outline: 1px solid var(--green);
+  border-color: var(--green);
 }
 
 .form input[type="radio"] {
@@ -1278,7 +1351,7 @@ section:has(> .chart) {
   width: 1.077rem;
   height: 1.077rem;
   margin: 2px 0 0;
-  accent-color: var(--accent);
+  accent-color: var(--green);
 }
 
 .form .choice {
@@ -1341,7 +1414,7 @@ section:has(> .chart) {
   margin-top: 0.923rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: linear-gradient(90deg, rgb(255 80 0 / 24%), rgb(255 80 0 / 10%));
+  background: linear-gradient(90deg, rgb(255 59 59 / 24%), rgb(255 59 59 / 10%));
   box-shadow: inset 2px 0 var(--red);
   border-radius: var(--corner);
 }
@@ -1367,7 +1440,7 @@ section:has(> .chart) {
   width: 1.077rem;
   height: 1.077rem;
   border: 2px solid var(--edge);
-  border-top-color: var(--accent);
+  border-top-color: var(--green);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }

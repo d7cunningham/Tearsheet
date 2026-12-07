@@ -122,7 +122,9 @@ def sec(request: httpx2.Request) -> httpx2.Response:
     path = request.url.path
     name = path.rpartition("/")[2]
     if name == "company_tickers.json":
-        rows = {t: {"ticker": t, "cik_str": cik} for t, cik in TICKERS.items()}
+        rows = {
+            t: {"ticker": t, "cik_str": cik, "title": f"Maker of {t}"} for t, cik in TICKERS.items()
+        }
         return httpx2.Response(200, json=rows)
     if "companyfacts" in path:
         return httpx2.Response(200, json=facts(int(name[3:13])))
@@ -468,7 +470,8 @@ def api(
 
 
 def test_api_round_trip(api: TestClient) -> None:
-    job = finish(api, api.post("/api/companies", json={"ticker": "aaa"}))
+    assert api.get("/api/companies/search?q=maker of a").json()[0]["ticker"] == "AAA"
+    job = finish(api, api.post("/api/companies", json={"ticker": "maker of aaa"}))
     assert job["result"] == {"ticker": "AAA"}, job["error"]
     assert [row["ticker"] for row in api.get("/api/companies").json()] == ["AAA"]
     report = api.get("/api/companies/AAA").json()

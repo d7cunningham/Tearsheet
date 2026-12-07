@@ -14,16 +14,15 @@ import numpy.typing as npt
 from numba import njit
 
 from tearsheet.engine.config import BacktestConfig
-from tearsheet.engine.market import Market, Matrix
+from tearsheet.engine.market import Market, Matrix, Vector
 
-Vector = npt.NDArray[np.float64]
 Codes = npt.NDArray[np.int8]
 
 # Order kinds
 NONE, WEIGHT, SHARES = 0, 1, 2
 
 # Slots in the account array
-CASH, EQUITY, FINANCING, RUINED = 0, 1, 2, 3
+CASH, EQUITY, FINANCING, RUINED, INTEREST = 0, 1, 2, 3, 4
 
 TRADING_DAYS = 252
 
@@ -37,6 +36,7 @@ class Bars(NamedTuple):
     dividend: Matrix
     split: Matrix
     last_valid: npt.NDArray[np.int64]
+    cash_rate: Vector
 
 
 class Params(NamedTuple):
@@ -57,6 +57,10 @@ def make_bars(market: Market, config: BacktestConfig) -> Bars:
     """Collect the matrices needed for a run."""
     priced = np.isfinite(market.close)
     last = len(market.dates) - 1 - np.argmax(priced[::-1], axis=0)
+    cash_rate = np.zeros(len(market.dates))
+    if config.cash_interest and market.cash_rate is not None:
+        # The account opens on the first bar, so it hasn't earned anything there.
+        cash_rate[market.first_bar + 1 :] = market.cash_rate[market.first_bar + 1 :]
     return Bars(
         fill=np.ascontiguousarray(market.open if config.fill_at == "open" else market.close),
         close=np.ascontiguousarray(market.close),
@@ -64,7 +68,16 @@ def make_bars(market: Market, config: BacktestConfig) -> Bars:
         dividend=np.ascontiguousarray(market.dividend),
         split=np.ascontiguousarray(market.split),
         last_valid=np.where(priced.any(axis=0), last, -1).astype(np.int64),
+        cash_rate=cash_rate,
     )
+
+
+@njit(cache=True)
+def open_account(initial_cash: float) -> Vector:
+    """Return the account array at the start of a run."""
+    account = np.zeros(5)
+    account[CASH] = initial_cash
+    return account
 
 
 def make_params(config: BacktestConfig) -> Params:
@@ -189,6 +202,15 @@ def step(
         return
 
     cash = account[CASH]
+    if bars.cash_rate[t] != 0.0:
+        # Money received for shares sold short is held as collateral and earns nothing.
+        idle = cash
+        for i in range(n):
+            if position[i] < 0:
+                idle += position[i] * last_price[i]
+        interest = max(0.0, idle) * bars.cash_rate[t]
+        cash += interest
+        account[INTEREST] += interest
     for i in range(n):
         if bars.split[t, i] != 1.0:
             position[i] *= bars.split[t, i]
@@ -279,8 +301,7 @@ def simulate_weights(
     n = weights.shape[1]
     position = np.zeros(n)
     last_price = np.full(n, np.nan)
-    account = np.zeros(4)
-    account[CASH] = initial_cash
+    account = open_account(initial_cash)
     no_orders = np.zeros(n, dtype=np.int8)
     all_weights = np.ones(n, dtype=np.int8)
     for t in range(first, weights.shape[0]):

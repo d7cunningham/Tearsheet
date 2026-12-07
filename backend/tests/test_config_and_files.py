@@ -1,6 +1,6 @@
 """Settings validation and saved files."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +9,7 @@ import pytest
 from tearsheet.engine import serialize
 from tearsheet.engine.backtest import run_weights
 from tearsheet.engine.config import BacktestConfig, Costs
+from tearsheet.research_log import result_version
 from tests.markets import make_market, random_market
 
 
@@ -77,3 +78,12 @@ def test_returns_and_weights_describe_the_equity_curve() -> None:
     result = run_weights(np.full((3, 1), 0.5), market, config, "on_change")
     assert result.returns.tolist() == pytest.approx([0, 0.05])
     assert result.weights[:, 0].tolist() == pytest.approx([0, 0.5, 550 / 1050])
+
+
+def test_results_from_before_cash_earned_interest_keep_their_rules() -> None:
+    """Running forward tests and old reports have no setting for it."""
+    old = {k: v for k, v in asdict(BacktestConfig()).items() if k != "cash_interest"}
+    kept = serialize.config_from(old)
+    assert not kept.cash_interest
+    assert result_version("x = 1", old) == result_version("x = 1", asdict(kept))
+    assert result_version("x = 1", old) != result_version("x = 1", asdict(BacktestConfig()))

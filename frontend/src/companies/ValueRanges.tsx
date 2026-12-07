@@ -30,11 +30,11 @@ export function ValueRanges({ company }: { company: Company }) {
               {row.name}
               <span className="hint">{row.detail}</span>
             </div>
-            <div className="ranges-track" aria-hidden="true">
+            <div className={`ranges-track ${toneOf(row.middle / price - 1)}`} aria-hidden="true">
               {row.high > row.low && (
                 <span className="ranges-bar" style={{ left: at(row.low), width: `calc(${at(row.high)} - ${at(row.low)})` }} />
               )}
-              <span className={`ranges-middle ${row.name === PRICE ? "price" : ""}`} style={{ left: at(row.middle) }} />
+              <span className="ranges-middle" style={{ left: at(row.middle) }} />
             </div>
             <div className="number">
               <strong>{dollars(row.middle)}</strong>

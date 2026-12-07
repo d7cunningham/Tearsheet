@@ -49,5 +49,4 @@ def test_trials_count_each_version_once(tmp_path: Path) -> None:
     log.record_trials("A", {"x": 0.1, "y": 0.2, "idle": None})
     log.record_trials("A", {"x": 0.3})
     log.record_trials("B", {"z": 0.9})
-    assert log.trials("A") == [0.3, 0.2]
-    assert log.trials("C") == []
+    assert [log.versions(name) for name in "ABC"] == [3, 1, 0]

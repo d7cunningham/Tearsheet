@@ -209,7 +209,7 @@ READING = {
 
 
 REASONS = {
-    "rating": [{"subject": "Price", "effect": "raises", "text": "It is simple."}],
+    "rating": [{"subject": "Valuation", "effect": "raises", "text": "It is simple."}],
     "valuation": [],
 }
 

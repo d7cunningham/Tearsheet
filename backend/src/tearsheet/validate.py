@@ -1,9 +1,11 @@
-"""Check whether a backtest is likely to be real: walk-forward, bootstrap and deflated Sharpe ratio.
+"""Check whether a backtest is likely to be real: walk-forward, bootstrap, probabilistic
+Sharpe ratio and higher trading costs.
 
 These checks only use data from before the holdout. They become a part of the backtest's report, and
 so does the out-of-sample test once it has been run.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
@@ -11,26 +13,31 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from tearsheet.analytics.metrics import measure
-from tearsheet.analytics.report import Benchmark, risk_free_rate, rounded, to_json
+from tearsheet.analytics.metrics import TRADING_DAYS, measure
+from tearsheet.analytics.report import Benchmark, rounded, to_json
 from tearsheet.analytics.validation import (
     Fold,
+    SharpeStats,
     Vector,
     best_variant,
     bootstrap,
-    deflate,
     excess_returns,
     make_folds,
+    probabilistic_sharpe,
     sharpe,
     sharpe_stats,
 )
 from tearsheet.backtests import Prepared, Request, Workspace, load_benchmark, prepare
 from tearsheet.data.errors import DataError
+from tearsheet.data.factors import risk_free_rate
 from tearsheet.engine.errors import CancelledError, EngineError
 from tearsheet.engine.runner import Limits, run_strategy, run_variants
 from tearsheet.research_log import result_version, version_key
 
 MIN_DAYS = 252
+
+# What each trade costs, in basis points of its value, to see how much a result depends on it.
+_COSTS = (0.0, 5.0, 10.0, 25.0, 50.0)
 
 # The backtest's own report already has these.
 _REPEATED = ("name", "source", "settings", "version", "start", "end", "warnings")
@@ -60,7 +67,9 @@ def run_validation(
     if len(dates) < MIN_DAYS:
         raise DataError(f"Validation needs at least {MIN_DAYS} trading days, found {len(dates)}")
 
-    curves = run_variants(request.source, ready.market, request.config, limits)
+    variants = ready.info.variants
+    every = run_variants(request.source, ready.market, request.config, limits, _COSTS)
+    curves, dearer = every[:, : len(variants)], every[:, len(variants) :]
     factors = space.cache.read_factors()
     rate = risk_free_rate(factors, dates)
     daily = rate.to_numpy()
@@ -71,7 +80,6 @@ def run_validation(
     if factors is None:
         notes.append("No factor data: the risk-free rate is taken as zero.")
 
-    variants = ready.info.variants
     stats = [sharpe_stats(excess_returns(curves[:, i], daily)) for i in range(len(variants))]
     keys = [version_key(request.source, v, request.config) for v in variants]
     space.log.record_trials(
@@ -103,9 +111,16 @@ def run_validation(
         ],
         "walk_forward": _walk_forward(request, ready, curves, dates, rate, theirs, walk, limits),
         "bootstrap": _bootstrap(chosen, daily, theirs),
-        "deflated": None
+        "probabilistic": None
         if stats[0] is None
-        else asdict(deflate(stats[0], space.log.trials(ready.info.name))),
+        else _probabilistic(stats[0], theirs, rate, space.log.versions(ready.info.name)),
+        "costs": [
+            {
+                "cost_bps": cost,
+                "metrics": asdict(measure(pd.Series(dearer[:, i], index=dates), rate)),
+            }
+            for i, cost in enumerate(_COSTS)
+        ],
     }
     clean: dict[str, Any] = to_json(report)
     return clean
@@ -204,6 +219,21 @@ def _fold_rows(
             }
         )
     return rows
+
+
+def _probabilistic(
+    stats: SharpeStats, theirs: pd.Series | None, rate: pd.Series, versions: int
+) -> dict[str, Any]:
+    benchmark = None if theirs is None else measure(theirs, rate).sharpe
+    return {
+        "sharpe": stats.sharpe * math.sqrt(TRADING_DAYS),
+        "probability": probabilistic_sharpe(stats),
+        "benchmark_sharpe": benchmark,
+        "benchmark_probability": None
+        if benchmark is None
+        else probabilistic_sharpe(stats, benchmark),
+        "versions": versions,
+    }
 
 
 def _bootstrap(curve: pd.Series, rate: Vector, theirs: pd.Series | None) -> dict[str, Any]:

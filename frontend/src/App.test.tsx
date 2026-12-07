@@ -161,7 +161,7 @@ test.each([
 
 test("the search box opens a company from anywhere", async () => {
   open("/data");
-  const box = screen.getByLabelText("Open the report on a ticker");
+  const box = screen.getByRole("combobox");
   fireEvent.change(box, { target: { value: "brk.b" } });
   fireEvent.submit(screen.getByRole("search"));
   expect(await screen.findByRole("heading", { name: "No report on BRK.B yet" })).toBeTruthy();

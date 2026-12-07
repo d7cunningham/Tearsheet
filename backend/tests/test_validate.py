@@ -73,7 +73,7 @@ def test_using_the_holdout_is_logged_and_flagged(space: Workspace) -> None:
     again, _ = run_backtest(space, request(holdout=True))
     assert "test number 2" in again["warnings"][0]
     assert [use["strategy"] for use in space.log.holdout_uses()] == ["Pick", "Pick"]
-    assert space.log.trials("Pick") == []  # It isn't another attempt at finding a strategy.
+    assert space.log.versions("Pick") == 0  # It isn't another attempt at finding a strategy.
     with pytest.raises(DataError, match="Leave out the dates"):
         run_backtest(space, request(holdout=True, end=date(2021, 1, 1)))
 
@@ -123,12 +123,39 @@ def test_earlier_folds_dont_depend_on_later_data(space: Workspace) -> None:
     assert whole["folds"][:2] == part["folds"][:2]
 
 
-def test_every_version_counts_towards_the_deflated_sharpe(space: Workspace) -> None:
+def test_versions_tried_are_shown_with_the_probabilistic_sharpe(space: Workspace) -> None:
     run_backtest(space, request())  # The default version, which the grid then repeats.
     report = run_validation(space, request(), WALK)
-    assert report["deflated"]["trials"] == len(report["variants"]) == 2
+    sure = report["probabilistic"]
+    assert sure["versions"] == len(report["variants"]) == 2
+    assert sure["sharpe"] == pytest.approx(report["metrics"]["sharpe"])
+    assert sure["benchmark_sharpe"] == report["benchmark"]["metrics"]["sharpe"]
+    # The benchmark did better, so it is less likely that the strategy beats it than zero.
+    assert 0 < sure["benchmark_probability"] < 0.5 < sure["probability"] < 1
     tweaked = request(source=PICK.replace("1.0}", "0.9}"))
-    assert run_validation(space, tweaked, WALK)["deflated"]["trials"] == 4
+    assert run_validation(space, tweaked, WALK)["probabilistic"]["versions"] == 4
+
+
+def test_the_result_is_repeated_at_other_costs(space: Workspace) -> None:
+    switching = PICK.replace("{self.ticker: 1.0}", '{"AAA" if data.date.day % 2 else "BBB": 1.0}')
+    paid = request(
+        source=switching, config=BacktestConfig(costs=Costs(spread_bps=0, slippage_bps=5))
+    )
+    report = run_validation(space, paid, WALK)
+    returns = {row["cost_bps"]: row["metrics"]["annual_return"] for row in report["costs"]}
+    assert returns[5] == pytest.approx(report["metrics"]["annual_return"])
+    assert sorted(returns.values(), reverse=True) == [returns[bps] for bps in sorted(returns)]
+    assert returns[50] < returns[0] - 0.5
+
+
+def test_holding_the_same_tickers_is_a_comparison(space: Workspace) -> None:
+    report, _ = run_backtest(space, request())
+    held = report["equal_weight"]["annual_return"]
+    both = request(source=PICK.replace("{self.ticker: 1.0}", '{"AAA": 0.5, "BBB": 0.5}'))
+    daily, _ = run_backtest(space, both)
+    assert held == pytest.approx(daily["metrics"]["annual_return"], abs=0.01)
+    alone = request(source=PICK.replace('"AAA", "BBB"]\n    warmup', '"AAA"]\n    warmup'))
+    assert run_backtest(space, alone)[0]["equal_weight"] is None
 
 
 def test_validation_without_a_grid_or_enough_history(space: Workspace) -> None:
@@ -149,7 +176,7 @@ def test_validation_without_a_grid_or_enough_history(space: Workspace) -> None:
 def test_a_strategy_that_never_trades(space: Workspace) -> None:
     idle = request(source=PICK.replace("{self.ticker: 1.0}", "{}"))
     report = run_validation(space, idle, WALK)
-    assert report["deflated"] is None
+    assert report["probabilistic"] is None
     assert report["walk_forward"]["metrics"]["sharpe"] is None
     assert best_variant(np.ones((10, 2)), np.zeros(10)) == 0
 
@@ -168,7 +195,7 @@ def test_the_checks_become_part_of_the_backtest(space: Workspace) -> None:
     assert "source" not in checks  # The report already has it.
     brief = backtest_summary(report)
     assert brief["walk_forward_sharpe"] == checks["walk_forward"]["metrics"]["sharpe"]
-    assert brief["deflated_probability"] == checks["deflated"]["probability"]
+    assert brief["probabilistic_sharpe"] == checks["probabilistic"]["probability"]
     assert brief["out_of_sample_sharpe"] is None
 
 

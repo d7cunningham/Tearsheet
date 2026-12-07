@@ -1,9 +1,10 @@
 """Company reports."""
 
+import contextlib
 from dataclasses import asdict
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from tearsheet.api.deps import CurrentSettings, RunningJobs, Space
@@ -11,6 +12,7 @@ from tearsheet.api.runs import JobStatus, turn
 from tearsheet.data.claude import Claude
 from tearsheet.data.edgar import EdgarClient
 from tearsheet.data.errors import DataError
+from tearsheet.data.listings import Listing, find_companies, resolve_ticker, update_listings
 from tearsheet.data.street import YahooStreet
 from tearsheet.data.tickers import normalise_ticker
 from tearsheet.data.yahoo import YahooPrices
@@ -26,11 +28,11 @@ _Text = Annotated[str, Field(max_length=20_000)]
 class ReportRequest(BaseModel):
     """The report to build or refresh.
 
-    `peers` sets the comparable companies. An empty list chooses them automatically, and leaving it
-    out keeps the current choice.
+    `ticker` can also be a company's name. `peers` sets the comparable companies. An empty list
+    chooses them automatically, and leaving it out keeps the current choice.
     """
 
-    ticker: str
+    ticker: Annotated[str, Field(max_length=200)]
     peers: Annotated[list[str], Field(max_length=MOST_PEERS)] | None = None
     holdings: bool = False
 
@@ -72,7 +74,7 @@ def build_report(
 ) -> JobStatus:
     """Download what a report needs and build it in the background."""
     try:
-        ticker = normalise_ticker(request.ticker)
+        ticker = resolve_ticker(space.cache, request.ticker)
         peers = request.peers and [normalise_ticker(peer) for peer in request.peers]
         client = EdgarClient(settings.sec_user_agent)
     except DataError as error:
@@ -96,6 +98,17 @@ def build_report(
         return {"ticker": ticker}
 
     return JobStatus.of(jobs.start("company", work))
+
+
+@router.get("/search")
+def search_companies(
+    q: Annotated[str, Query(max_length=200)], space: Space, settings: CurrentSettings
+) -> list[Listing]:
+    """Find listed companies by name or ticker, allowing for typing mistakes."""
+    # An old list still works, and without one a ticker can be typed in full.
+    with contextlib.suppress(DataError):
+        update_listings(space.cache, EdgarClient(settings.sec_user_agent))
+    return find_companies(space.cache, q)
 
 
 @router.get("/{ticker}")

@@ -35,16 +35,9 @@ class ResearchLog:
         ]
         _append(self._trials, rows)
 
-    def trials(self, strategy: str) -> list[float]:
-        """Return the latest daily Sharpe ratio of each version tried.
-
-        Running the same version again doesn't count twice. Versions that never traded have no
-        Sharpe ratio and are left out.
-        """
-        latest = {
-            row["key"]: row["sharpe"] for row in _read(self._trials) if row["strategy"] == strategy
-        }
-        return [float(sharpe) for sharpe in latest.values() if sharpe is not None]
+    def versions(self, strategy: str) -> int:
+        """Return how many versions have been tried. Running one again doesn't count twice."""
+        return len({row["key"] for row in _read(self._trials) if row["strategy"] == strategy})
 
     def record_holdout(self, strategy: str, source: str) -> int:
         """Record a look at the holdout and return how many there have been for this strategy."""
@@ -83,6 +76,8 @@ def result_version(source: str, settings: Mapping[str, Any]) -> str:
 
 
 def _fingerprint(source: str, parameters: Mapping[str, Any], settings: Mapping[str, Any]) -> str:
+    # Results from before cash could earn interest lack the setting, and stay the same version.
+    settings = {k: v for k, v in settings.items() if k != "cash_interest" or v}
     tree = ast.parse(source)
     ignored = {"grid", *parameters}
     for node in ast.walk(tree):

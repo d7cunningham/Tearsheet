@@ -217,7 +217,7 @@ def test_validate_and_holdout(
     assert main(["validate", str(path), *options]) == 0
     output = capsys.readouterr().out
     assert "S, 2022-01-03 to 2024-12-31" in output
-    assert "after 2 version(s) tried" in output
+    assert "the 2 version(s) tried" in output
     assert main(["backtest", str(path), *options[:2]]) == 0
     (saved,) = ReportStore(tmp_path).list()
     report = ReportStore(tmp_path).read(saved["id"])

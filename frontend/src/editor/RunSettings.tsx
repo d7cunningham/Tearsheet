@@ -59,6 +59,10 @@ export function RunSettings({ form, onChange }: Props) {
           Slippage
           <input type="number" min="0" step="any" {...field("slippage")} />
         </label>
+        <p className="hint">
+          100 basis points are 1%. Each trade pays half the spread plus the slippage. The defaults suit large companies, so
+          raise them for small ones.
+        </p>
       </Group>
       <Group title="Walk-forward">
         <label>

@@ -18,6 +18,7 @@ class Activity:
         turnover: Yearly value traded one way, as a multiple of average equity.
         costs: Spread, slippage, impact and commission, in dollars.
         financing: Interest and borrowing fees, in dollars.
+        interest: Earned on idle cash, in dollars.
         exposure: Average of longs plus shorts, as a fraction of equity.
         closed_positions: Positions opened and fully closed.
         win_rate: Fraction of those that made money after costs and dividends.
@@ -27,6 +28,7 @@ class Activity:
     turnover: float
     costs: float
     financing: float
+    interest: float
     exposure: float
     closed_positions: int
     win_rate: float | None
@@ -35,7 +37,7 @@ class Activity:
 def ticker_profits(result: BacktestResult, market: Market) -> Matrix:
     """Return each ticker's daily profit in dollars, after costs and including dividends.
 
-    Summed over tickers and less financing, this equals the daily change in equity.
+    Summed over tickers, less financing and plus interest, this equals the change in equity.
     """
     first = market.first_bar
     previous_shares = np.zeros_like(result.positions)
@@ -81,6 +83,7 @@ def measure_activity(result: BacktestResult, profits: Matrix) -> Activity:
         turnover=traded / 2 / float(result.equity.mean()) / years if years > 0 else 0.0,
         costs=float(trades["cost"].sum()),
         financing=result.financing,
+        interest=result.interest,
         exposure=float(np.abs(result.weights).sum(axis=1).mean()),
         closed_positions=len(closed),
         win_rate=sum(profit > 0 for profit in closed) / len(closed) if closed else None,

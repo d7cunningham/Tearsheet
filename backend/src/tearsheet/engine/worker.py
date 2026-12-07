@@ -12,6 +12,7 @@ import math
 import sys
 import traceback
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -146,9 +147,14 @@ def _run_variants(strategy: StrategyClass, job: Path) -> dict[str, Any]:
     market = serialize.read_market(job / "market.npz")
     config = serialize.read_config(job / "config.json")
     curves = []
-    for parameters in variants(strategy):
+    versions = variants(strategy)
+    runs = [(parameters, config) for parameters in versions]
+    for cost in json.loads((job / "costs.json").read_text(encoding="utf-8")):
+        costs = replace(config.costs, spread_bps=0.0, slippage_bps=cost)
+        runs.append((versions[0], replace(config, costs=costs)))
+    for parameters, settings in runs:
         try:
-            result = backtest.run(with_parameters(strategy, parameters), market, config)
+            result = backtest.run(with_parameters(strategy, parameters), market, settings)
         except Exception as error:
             values = ", ".join(f"{name}={value!r}" for name, value in parameters.items())
             message = str(error) if isinstance(error, EngineError) else _explain(error)

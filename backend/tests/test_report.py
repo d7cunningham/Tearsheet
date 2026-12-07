@@ -37,7 +37,7 @@ def test_ticker_profits_add_up_to_the_change_in_equity(seed: int) -> None:
     weights = rng.dirichlet(np.ones(4), 300) * rng.choice([-1, 1], (300, 4))
     config = BacktestConfig(initial_cash=1e6, costs=Costs(5, 2, 0.1, 0.005, 1.0))
     result = run_weights(weights, market, config, "weekly")
-    total = ticker_profits(result, market).sum() - result.financing
+    total = ticker_profits(result, market).sum() - result.financing + result.interest
     assert total == pytest.approx(result.equity[-1] - 1e6)
 
 

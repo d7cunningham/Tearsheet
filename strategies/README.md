@@ -5,12 +5,11 @@ the project root:
 
 ```sh
 make data TICKERS="SPY"
-make backtest STRATEGY=trend_spy ARGS="--start 2005-01-01"
+make backtest STRATEGY=sector_momentum ARGS="--start 2005-01-01"
 ```
 
 | File | Style | Needs |
 |---|---|---|
-| `trend_spy.py` | `SignalStrategy`: all weights at once | SPY |
 | `sector_momentum.py` | `Strategy`: monthly rebalance | XLB XLE XLF XLI XLK XLP XLU XLV XLY |
 | `earnings_yield.py` | `Strategy` using SEC financials | 15 large companies, and an SEC contact in `.env` |
 

@@ -9,10 +9,10 @@ setup: ## Install backend and frontend dependencies
 data: ## Download data, e.g. make data TICKERS="SPY AAPL"
 	cd backend && uv run $(ENV_FILE) tearsheet data update $(TICKERS)
 
-backtest: ## Run a strategy, e.g. make backtest STRATEGY=trend_spy ARGS="--start 2010-01-01"
+backtest: ## Run a strategy, e.g. make backtest STRATEGY=sector_momentum ARGS="--start 2010-01-01"
 	cd backend && uv run $(ENV_FILE) tearsheet backtest ../strategies/$(STRATEGY).py $(ARGS)
 
-validate: ## Print only the robustness checks, e.g. make validate STRATEGY=trend_spy
+validate: ## Print only the robustness checks, e.g. make validate STRATEGY=sector_momentum
 	cd backend && uv run $(ENV_FILE) tearsheet validate ../strategies/$(STRATEGY).py $(ARGS)
 
 benchmark: ## Compare speed and results with backtrader (takes a few minutes)

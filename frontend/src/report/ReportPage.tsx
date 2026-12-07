@@ -95,8 +95,8 @@ function ReportView({ id, loaded }: { id: string; loaded: Report }) {
           <Stat name="Walk-forward Sharpe" value={decimal(checks?.walk_forward?.metrics.sharpe)}>
             Parameters chosen on past data
           </Stat>
-          <Stat name="Deflated Sharpe ratio" value={percent(checks?.deflated?.probability, 0)}>
-            Confidence, 95% is the standard
+          <Stat name="Probabilistic Sharpe ratio" value={percent(checks?.probabilistic?.probability, 0)}>
+            Confidence that it is above zero
           </Stat>
           <Stat name="Out-of-sample Sharpe" value={decimal(later?.metrics.sharpe)}>
             {later ? `Since ${day(later.start)}` : "Not tested yet"}

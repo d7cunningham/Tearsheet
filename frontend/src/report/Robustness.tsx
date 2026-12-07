@@ -8,7 +8,7 @@ import { type Line, TimeChart } from "./TimeChart";
 const wholeDollars = (value: number) => dollars(value);
 
 /** Checks on whether a backtest is likely to be real. They run with every backtest. */
-export function Robustness({ report: { robustness: checks } }: { report: Report }) {
+export function Robustness({ report: { robustness: checks, settings } }: { report: Report }) {
   if (!checks || checks.reason !== null) {
     return (
       <section>
@@ -32,9 +32,15 @@ export function Robustness({ report: { robustness: checks } }: { report: Report 
         <Range checks={checks} />
       </section>
       <section>
-        <h2>Deflated Sharpe ratio</h2>
-        <Deflated checks={checks} />
+        <h2>Probabilistic Sharpe ratio</h2>
+        <Probabilistic checks={checks} />
       </section>
+      {checks.costs && (
+        <section>
+          <h2>Trading costs</h2>
+          <Costs checks={checks} costs={checks.costs} settings={settings} />
+        </section>
+      )}
     </>
   );
 }
@@ -229,24 +235,67 @@ function Range({ checks }: { checks: Checks }) {
   );
 }
 
-function Deflated({ checks: { deflated, benchmark } }: { checks: Checks }) {
-  if (!deflated) return <p className="note">The strategy never traded, so there is nothing to test.</p>;
+function Probabilistic({ checks: { probabilistic: sure, benchmark } }: { checks: Checks }) {
+  if (sure === undefined) return <p className="note">Run the strategy again to get this. It replaced another measure.</p>;
+  if (sure === null) return <p className="note">The strategy never traded, so there is nothing to test.</p>;
   return (
     <>
       <p className="finding">
-        {deflated.trials === 1
-          ? "Only this version has been tried, so there is nothing to correct for. "
-          : `${versions(deflated.trials)} of this strategy have been tried. With no skill at all, the best of that many would be expected to show a Sharpe ratio of about ${decimal(deflated.threshold)}. `}
-        This one has {decimal(deflated.sharpe)}, which gives{" "}
-        <strong>
-          {percent(deflated.probability, 0)} confidence that its true Sharpe ratio is above{" "}
-          {deflated.trials === 1 ? "zero" : "that bar"}
-        </strong>
+        The Sharpe ratio of {decimal(sure.sharpe)} gives{" "}
+        <strong>{percent(sure.probability, 0)} confidence that the true one is above zero</strong>
+        {benchmark && sure.benchmark_probability !== null && (
+          <>
+            , and {percent(sure.benchmark_probability, 0)} that it is above the {decimal(sure.benchmark_sharpe)} of{" "}
+            {benchmark.ticker}
+          </>
+        )}
         . 95% is the usual standard.
       </p>
       <p className="note">
-        Every backtest and every grid value counts as a version, but comments and formatting don't. A high value doesn't
-        show that the strategy beats {benchmark?.ticker ?? "the market"}: simply holding shares can pass this test too.
+        It allows for the length of the record and for sudden losses. It doesn't allow for trying many ideas and keeping
+        the best, and {versions(sure.versions)} of this strategy {sure.versions === 1 ? "has" : "have"} been tried.
+      </p>
+    </>
+  );
+}
+
+function Costs({
+  checks,
+  costs,
+  settings,
+}: {
+  checks: Checks;
+  costs: NonNullable<Checks["costs"]>;
+  settings: Report["settings"];
+}) {
+  const own = settings.costs.spread_bps / 2 + settings.costs.slippage_bps;
+  const rows = [
+    ...costs.filter((row) => row.cost_bps !== own).map((row) => ({ ...row, own: false })),
+    { cost_bps: own, metrics: checks.metrics, own: true },
+  ].sort((a, b) => a.cost_bps - b.cost_bps);
+  return (
+    <>
+      <div className="scroll">
+        <table>
+          <Headings names={["Cost of each trade", "Sharpe", "Per year", "Worst fall"]} />
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.cost_bps}>
+                <th scope="row">
+                  {row.cost_bps} bp, or {dollars(row.cost_bps)} on $10,000
+                  {row.own && <span className="quiet"> (this backtest)</span>}
+                </th>
+                <td className="number">{decimal(row.metrics.sharpe)}</td>
+                <td className="number">{percent(row.metrics.annual_return)}</td>
+                <td className="number">{percent(row.metrics.max_drawdown.depth)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="note">
+        Real costs can't be known in advance. Large companies and big funds cost about 1 to 5 bp a trade, and small
+        companies 25 bp or more. A strategy that only works at the lowest costs isn't worth trading.
       </p>
     </>
   );

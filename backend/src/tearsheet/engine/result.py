@@ -16,8 +16,8 @@ class BacktestResult:
 
     `positions` holds as-traded shares at each close, and `weights` their share of equity.
     `trades` has one row per fill. `cost` there is everything lost to spread, slippage,
-    impact and commission. `open_orders` are orders placed on the last bar, which had no later
-    bar to fill on.
+    impact and commission. `interest` is what idle cash earned. `open_orders` are orders placed on
+    the last bar, which had no later bar to fill on.
     """
 
     dates: npt.NDArray[np.datetime64]
@@ -29,6 +29,7 @@ class BacktestResult:
     trades: pd.DataFrame
     financing: float
     config: BacktestConfig
+    interest: float = 0.0
     warnings: tuple[str, ...] = ()
     open_orders: dict[str, str] = field(default_factory=dict)
     logs: str = ""

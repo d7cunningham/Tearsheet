@@ -127,7 +127,7 @@ function Research() {
     <section>
       <h1>Equity research report</h1>
       <p className="lede">
-        Enter the ticker of a US-listed company for a full report: a rating, a 12-month price target, what Wall Street
+        Enter the name or ticker of a US-listed company for a full report: a rating, a 12-month price target, what Wall Street
         says, news sentiment, valuation, financials and filings.
       </p>
       <TickerForm />

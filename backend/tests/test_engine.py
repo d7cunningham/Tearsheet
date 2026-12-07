@@ -291,6 +291,57 @@ def test_orders_on_the_last_bar_are_reported() -> None:
     assert result.trades.empty
 
 
+def test_idle_cash_earns_interest() -> None:
+    market = make_market(close=[[10], [10], [10], [10]], cash_rate=0.01)
+    idle = run_weights(np.zeros((4, 1)), market, FREE)
+    assert idle.equity.tolist() == pytest.approx([1000, 1010, 1010 * 1.01, 1010 * 1.01**2])
+    assert idle.interest == pytest.approx(idle.equity[-1] - 1000)
+    # Half is invested at the second bar's open, so only the other half earns from then on.
+    half = run_weights(np.full((4, 1), 0.5), market, FREE, "on_change")
+    assert half.equity.tolist() == pytest.approx([1000, 1010, 1015.05, 505 + 505 * 1.01**2])
+    assert run_weights(np.zeros((4, 1)), market, config(cash_interest=False)).interest == 0
+
+
+def test_money_from_short_sales_earns_no_interest() -> None:
+    market = make_market(close=[[10], [10], [10]], cash_rate=0.01)
+    result = run_weights(np.full((3, 1), -1.0), market, FREE, "on_change")
+    assert result.cash[1] == pytest.approx(2020)
+    assert result.equity.tolist() == pytest.approx([1000, 1010, 1020.1])
+
+
+# Warnings about results that can't be trusted
+
+
+def test_orders_that_are_large_for_the_market_are_flagged() -> None:
+    """1,000 dollars buys 100 shares."""
+    close = [[10], [10], [10]]
+    (warning,) = run(BuyAndHold, make_market(close, volume=1500), FREE).warnings
+    assert warning.startswith("1 of 1 orders were for more than 5% of the shares traded")
+    assert run(BuyAndHold, make_market(close, volume=2500), FREE).warnings == ()
+
+
+@pytest.mark.parametrize(
+    ("close", "flagged"),
+    [
+        ([10, 10, 18, 10, 10], ["+80% on 2024-01-03 and went back"]),
+        ([10, 10, 10, 40, 40], ["+300% on 2024-01-04, while"]),
+        ([10, 10, 5, 5, 5], []),  # Bad news, but believable.
+        ([10, 40, 40, 40, 40], []),  # Before it was bought.
+    ],
+)
+def test_price_moves_that_look_like_mistakes_are_flagged(
+    close: list[float], flagged: list[str]
+) -> None:
+    warnings = run(BuyAndHold, make_market([[price] for price in close]), FREE).warnings
+    assert len(warnings) == len(flagged)
+    assert all(part in warning for part, warning in zip(flagged, warnings, strict=True))
+
+
+def test_a_split_is_not_a_mistake() -> None:
+    market = make_market([[100], [100], [10], [10]], split={(2, 0): 10.0})
+    assert run(BuyAndHold, market, FREE).warnings == ()
+
+
 # Both strategy styles agree
 
 
@@ -317,6 +368,7 @@ def test_event_and_vectorized_paths_agree(
     np.testing.assert_allclose(event.positions, vector.positions, rtol=1e-12)
     pd.testing.assert_frame_equal(event.trades, vector.trades)
     assert event.financing == pytest.approx(vector.financing)
+    assert event.interest == pytest.approx(vector.interest)
 
 
 @pytest.mark.parametrize("seed", range(5))
@@ -331,7 +383,8 @@ def test_every_dollar_is_accounted_for(seed: int) -> None:
     trades = result.trades
     cash = 1e6 - (trades["shares"] * trades["price"] + trades["commission"]).sum()
     before_open = np.vstack([np.zeros(4), result.positions[:-1]]) * market.split
-    cash += (before_open * market.dividend).sum() - result.financing
+    cash += (before_open * market.dividend).sum() - result.financing + result.interest
+    assert result.interest > 0
     assert result.cash[-1] == pytest.approx(cash)
 
     value = (result.positions * market.close).sum(axis=1)
@@ -400,7 +453,7 @@ def test_delisted_short_is_bought_back_at_the_full_last_price() -> None:
 
 
 def test_empty_portfolio_stays_flat() -> None:
-    result = run_weights(np.zeros((300, 4)), random_market(1), FREE)
+    result = run_weights(np.zeros((300, 4)), random_market(1), config(cash_interest=False))
     assert (result.equity == 1000).all()
     assert result.trades.empty
 

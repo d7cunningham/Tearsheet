@@ -242,7 +242,7 @@ def _validate(args: argparse.Namespace, _: Cache) -> int:
 
 def _print_validation(report: dict[str, Any]) -> None:
     print(f"{report['name']}, {report['start']} to {report['end']}\n")
-    walk, spread, deflated = report["walk_forward"], report["bootstrap"], report["deflated"]
+    walk, spread, sure = report["walk_forward"], report["bootstrap"], report["probabilistic"]
     print(f"Sharpe ratio        {_ratio(report['metrics']['sharpe'])} with its default parameters")
     if walk:
         print(
@@ -258,12 +258,16 @@ def _print_validation(report: dict[str, Any]) -> None:
     chance, benchmark = spread["chance_of_beating_benchmark"], report["benchmark"]
     if benchmark:
         print(f"{'':<20}and ended ahead of {benchmark['ticker']} in {chance:.0%} of them")
-    if deflated:
+    if sure:
         print(
-            f"Deflated Sharpe     {deflated['probability']:.0%} confidence that the Sharpe ratio "
-            f"isn't luck, after {deflated['trials']} version(s) tried.\n{'':<20}"
-            f"Just holding the market can pass this too, so compare with the benchmark"
+            f"Probabilistic       {sure['probability']:.0%} confidence that the true ratio beats 0"
         )
+        if sure["benchmark_probability"] is not None:
+            print(
+                f"{'':<20}and {sure['benchmark_probability']:.0%} that it is above "
+                f"{benchmark['ticker']}'s {_ratio(sure['benchmark_sharpe'])}"
+            )
+        print(f"{'':<20}This doesn't allow for the {sure['versions']} version(s) tried")
     for warning in report["warnings"]:
         print(f"\nWarning: {warning}")
 
@@ -289,6 +293,7 @@ def _print_report(report: dict[str, Any]) -> None:
     print(f"\nFinal value  ${report['series']['equity'][-1]:,.0f} from ${initial:,.0f}")
     print(f"Trades       {activity['trades']:,}")
     print(f"Costs        ${activity['costs'] + activity['financing']:,.0f}")
+    print(f"Interest     ${activity['interest']:,.0f}")
     if report["attribution"]:
         alpha = report["attribution"]["alpha"]
         print(f"Alpha        {alpha['value']:.1%} a year (t-stat {alpha['t_stat']:.1f})")

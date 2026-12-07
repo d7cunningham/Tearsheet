@@ -69,7 +69,6 @@ REPORT: dict[str, Any] = {
         ("Momentum", "little effect", "It matters little.", True),
         ("Momentum", "raises", "It helps.", False),
         ("Management", "raises", "The managers are good.", False),
-        ("Price", "little effect", "The price assumes a lot.", True),
         ("Growth", "raises", "It grows, so investors should buy.", False),
     ],
 )
@@ -82,7 +81,7 @@ def test_only_what_agrees_with_the_report_is_kept(
 
 def test_negative_numbers_get_a_real_minus() -> None:
     text = "Debt moved by -7.7 points in this 1-year view."
-    found = check([Statement(subject="Price", effect="raises", text=text)], {}, 0.5, "7.7 1")
+    found = check([Statement(subject="X", effect="raises", text=text)], {"X": 9}, 0.5, "7.7 1")
     assert found == ["Debt moved by \N{MINUS SIGN}7.7 points in this 1-year view."]
 
 
@@ -98,8 +97,19 @@ def test_facts_spell_out_effects_with_the_largest_first() -> None:
     assert "Revenue growth: +15.1%, peer median +0.0%, better than most" in facts
     assert "- Its usual 5-year P/E: lowers it. $66, 34% below the price." in facts
     assert "- Cash flow model: little effect." in facts
-    assert "not used. It is a bank." in facts
     assert "News sentiment" not in facts
+
+
+def test_the_model_only_reads_what_it_is_asked_about() -> None:
+    """Two components, and one that pulls the other way if those agree."""
+    report = copy.deepcopy(REPORT)
+    scores = {"Growth": 5.0, "Quality": 12.0, "Momentum": 30.0, "Analysts": 62.0, "News": 55.0}
+    report["rating"]["components"] = [
+        {"name": n, "label": n, "description": "Text", "weight": 0.2, "score": score}
+        for n, score in scores.items()
+    ]
+    facts = facts_of(report)
+    assert [name for name in scores if f"- {name}:" in facts] == ["Growth", "Quality", "Analysts"]
 
 
 def test_reasons_are_stored_with_their_facts(tmp_path: Path) -> None:

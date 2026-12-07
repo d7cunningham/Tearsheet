@@ -16,6 +16,7 @@ def make_market(
     start: str = "2024-01-01",
     first_bar: int = 0,
     extra: Mapping[str, Matrix] | None = None,
+    cash_rate: float = 0.0,
 ) -> Market:
     """Build a market on consecutive weekdays. Corporate actions are {(bar, column): value}."""
     closes = np.array(close, dtype=float)
@@ -36,12 +37,13 @@ def make_market(
         dividend=dividends,
         split=splits,
         extra=extra or {},
+        cash_rate=np.full(len(closes), cash_rate),
         first_bar=first_bar,
     )
 
 
 def random_market(seed: int, bars: int = 300, tickers: int = 4, first_bar: int = 0) -> Market:
-    """Build a random market with gaps, splits and dividends."""
+    """Build a random market with splits, dividends and interest on cash."""
     rng = np.random.default_rng(seed)
     close = 50 * np.exp(np.cumsum(rng.normal(0, 0.02, (bars, tickers)), axis=0))
     open_ = close * np.exp(rng.normal(0, 0.005, close.shape))
@@ -53,4 +55,4 @@ def random_market(seed: int, bars: int = 300, tickers: int = 4, first_bar: int =
         open_[bar:, column] /= 2
         split[bar, column] = 2.0
         dividend[int(rng.integers(20, bars - 20)), column] = 0.3
-    return make_market(close, open_, dividend, split, first_bar=first_bar)
+    return make_market(close, open_, dividend, split, first_bar=first_bar, cash_rate=1e-4)

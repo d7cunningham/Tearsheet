@@ -20,7 +20,7 @@ def price_frame(closes: list[float], start: str = "2024-01-01") -> pd.DataFrame:
     frame = pd.DataFrame({"date": pd.bdate_range(start, periods=len(closes)), "close": closes})
     for column in ("open", "high", "low"):
         frame[column] = frame["close"]
-    return frame.assign(volume=100.0, dividend=0.0, split=1.0)
+    return frame.assign(volume=1e6, dividend=0.0, split=1.0)
 
 
 def test_yahoo_prices_are_converted_to_as_traded() -> None:

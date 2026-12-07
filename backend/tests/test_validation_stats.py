@@ -1,4 +1,4 @@
-"""Walk-forward folds, the deflated Sharpe ratio and the bootstrap."""
+"""Walk-forward folds, the probabilistic Sharpe ratio and the bootstrap."""
 
 import math
 
@@ -10,10 +10,9 @@ from tearsheet.analytics.validation import (
     SharpeStats,
     best_variant,
     bootstrap,
-    deflate,
     excess_returns,
-    expected_best,
     make_folds,
+    probabilistic_sharpe,
     sharpe,
     sharpe_stats,
 )
@@ -34,30 +33,25 @@ def test_a_leftover_of_half_a_test_gets_its_own_fold() -> None:
     assert make_folds(dates[:300], 24, 12) == []
 
 
-def test_deflated_sharpe_matches_the_published_example() -> None:
-    """Bailey and Lopez de Prado (2014): an annual Sharpe of 2.5 over 5 years of 250 days."""
-    stats = SharpeStats(sharpe=2.5 / math.sqrt(250), skew=-3, kurtosis=10, days=1250)
-    variance = 0.5 / 250
-    assert expected_best(variance, 100) == pytest.approx(0.1132, abs=1e-4)
-    for count, published in ((100, 0.9004), (46, 0.9505)):
-        # Evenly split values with exactly the sample variance in the example.
-        spread = math.sqrt(variance * (count - 1) / count)
-        trials = [spread, -spread] * (count // 2)
-        assert deflate(stats, trials).probability == pytest.approx(published, abs=2e-4)
+def test_probabilistic_sharpe_matches_the_published_example() -> None:
+    """Bailey and Lopez de Prado (2012): an annual Sharpe of 1.59 over 24 months."""
+    monthly = 0.458
+    assert probabilistic_sharpe(SharpeStats(monthly, 0, 3, 24)) == pytest.approx(0.982, abs=1e-3)
+    uneven = SharpeStats(monthly, -2.448, 10.164, 24)
+    assert probabilistic_sharpe(uneven) == pytest.approx(0.913, abs=1e-3)
 
 
-def test_more_attempts_lower_confidence() -> None:
-    stats = SharpeStats(0.05, 0, 3, 1000)
-    once, often = deflate(stats, [0.05]), deflate(stats, [0.05, 0.0, 0.02, -0.03, 0.01])
-    assert once.threshold == 0
-    assert often.threshold > 0
-    assert often.probability < once.probability
+def test_probabilistic_sharpe_against_a_threshold() -> None:
+    stats = SharpeStats(1 / math.sqrt(252), 0, 3, 1000)
+    assert probabilistic_sharpe(stats, 1.0) == pytest.approx(0.5)
+    assert probabilistic_sharpe(stats, 2.0) < 0.5 < probabilistic_sharpe(stats, 0.5)
 
 
-def test_expected_best_matches_simulation() -> None:
-    """The published formula is an approximation, within 2% here."""
-    draws = np.random.default_rng(1).normal(0, 0.02, (20_000, 50)).max(axis=1)
-    assert expected_best(0.02**2, 50) == pytest.approx(draws.mean(), rel=0.02)
+def test_without_skill_one_result_in_twenty_passes_the_standard() -> None:
+    """Returns with fat tails and no average, over five years."""
+    draws = np.random.default_rng(3).standard_t(5, (4000, 1260)) * 0.01
+    found = [probabilistic_sharpe(s) for s in map(sharpe_stats, draws) if s]
+    assert np.mean(np.array(found) > 0.95) == pytest.approx(0.05, abs=0.01)
 
 
 def test_sharpe_is_undefined_without_variation() -> None:

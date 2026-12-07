@@ -23,6 +23,8 @@ _RESULT_ARRAYS = ("dates", "equity", "cash", "positions", "weights")
 def write_market(market: Market, path: Path) -> None:
     """Save a market."""
     arrays = {name: getattr(market, name) for name in MARKET_FIELDS}
+    if market.cash_rate is not None:
+        arrays["cash_rate"] = market.cash_rate
     arrays |= {f"extra.{name}": values for name, values in market.extra.items()}
     np.savez(
         path,
@@ -40,6 +42,7 @@ def read_market(path: Path) -> Market:
             dates=saved["dates"],
             tickers=tuple(saved["tickers"].tolist()),
             first_bar=int(saved["first_bar"]),
+            cash_rate=saved.get("cash_rate"),
             extra={n.removeprefix("extra."): saved[n] for n in saved if n.startswith("extra.")},
             **{name: saved[name] for name in MARKET_FIELDS},
         )
@@ -56,8 +59,11 @@ def read_config(path: Path) -> BacktestConfig:
 
 
 def config_from(settings: Mapping[str, object]) -> BacktestConfig:
-    """Rebuild settings from the dictionary that reports store."""
-    values = dict(settings)
+    """Rebuild settings from the dictionary that reports store.
+
+    Cash earned nothing in results from before there was a setting for it.
+    """
+    values = {"cash_interest": False} | dict(settings)
     costs = Costs(**values.pop("costs"))  # type: ignore[arg-type]
     return BacktestConfig(costs=costs, **values)  # type: ignore[arg-type]
 
@@ -72,6 +78,7 @@ def write_result(result: BacktestResult, path: Path) -> None:
     details = {
         "tickers": result.tickers,
         "financing": result.financing,
+        "interest": result.interest,
         "config": asdict(result.config),
         "warnings": result.warnings,
         "open_orders": result.open_orders,
@@ -93,6 +100,7 @@ def read_result(path: Path, logs: str = "") -> BacktestResult:
             tickers=tuple(details["tickers"]),
             trades=trades,
             financing=details["financing"],
+            interest=details["interest"],
             config=config_from(details["config"]),
             warnings=tuple(details["warnings"]),
             open_orders=details["open_orders"],

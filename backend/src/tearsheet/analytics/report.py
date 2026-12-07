@@ -22,6 +22,7 @@ from tearsheet.analytics.metrics import (
     monthly_returns,
     yearly_returns,
 )
+from tearsheet.data.factors import risk_free_rate
 from tearsheet.engine.market import Market
 from tearsheet.engine.result import BacktestResult
 
@@ -45,11 +46,12 @@ def build_report(
     benchmark: Benchmark | None = None,
     factors: pd.DataFrame | None = None,
     notes: Iterable[str] = (),
+    equal_weight: pd.Series | None = None,
 ) -> dict[str, Any]:
     """Build the report for one run.
 
     `factors` is indexed by date. Without it there is no attribution, and the risk-free rate
-    is taken as zero.
+    is taken as zero. `equal_weight` is an account that simply held the same tickers.
     """
     curve = result.equity_curve
     index = pd.DatetimeIndex(curve.index)
@@ -81,6 +83,7 @@ def build_report(
         "contributions": _contributions(result, profits),
         "recent_trades": _trades(result.trades.tail(RECENT_TRADES).iloc[::-1]),
         "benchmark": None,
+        "equal_weight": None if equal_weight is None else asdict(measure(equal_weight, rate)),
         "attribution": None,
     }
     if benchmark is not None:
@@ -100,23 +103,13 @@ def build_report(
     return clean
 
 
-def risk_free_rate(factors: pd.DataFrame | None, dates: pd.DatetimeIndex) -> pd.Series:
-    """Return the risk-free return for each date, or zero without factor data.
-
-    The library is published a month or two late, so the last known rate is carried forward.
-    """
-    if factors is None:
-        return pd.Series(0.0, index=dates)
-    return factors["risk_free"].reindex(dates, method="ffill").fillna(0.0)
-
-
 def summary(report: dict[str, Any]) -> dict[str, Any]:
     """Return the few values shown in the list of reports."""
     keys = ("name", "created", "start", "end")
     metrics = report["metrics"]
     checks, later = report.get("robustness"), report.get("out_of_sample")
     walk = checks.get("walk_forward") if checks else None
-    deflated = checks.get("deflated") if checks else None
+    sure = checks.get("probabilistic") if checks else None
     return {key: report[key] for key in keys} | {
         "total_return": metrics["total_return"],
         "annual_return": metrics["annual_return"],
@@ -124,7 +117,7 @@ def summary(report: dict[str, Any]) -> dict[str, Any]:
         "max_drawdown": metrics["max_drawdown"]["depth"],
         "version": report.get("version"),
         "walk_forward_sharpe": walk["metrics"]["sharpe"] if walk else None,
-        "deflated_probability": deflated["probability"] if deflated else None,
+        "probabilistic_sharpe": sure["probability"] if sure else None,
         "out_of_sample_sharpe": later["metrics"]["sharpe"] if later else None,
     }
 

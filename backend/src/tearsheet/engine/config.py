@@ -53,6 +53,7 @@ class BacktestConfig:
         max_leverage: Cap on gross exposure (longs plus shorts) relative to equity when
             trading. 1.0 means no borrowing.
         whole_shares: Round orders down to whole shares.
+        cash_interest: Whether idle cash earns the Treasury bill rate, as in a money market fund.
         delisting_recovery: Fraction of the last price received for a long position whose
             price history ends. 1.0 is optimistic for bankruptcies.
         costs: Trading cost model.
@@ -64,6 +65,7 @@ class BacktestConfig:
     max_leverage: float = 1.0
     whole_shares: bool = False
     delisting_recovery: float = 1.0
+    cash_interest: bool = True
     costs: Costs = field(default_factory=Costs)
 
     def __post_init__(self) -> None:

@@ -62,7 +62,8 @@ const CHECKS: Robustness = {
     chance_of_beating_benchmark: 0.41,
     series: { dates: ["2010-01-04"], actual: [1], low: [1], middle: [1], high: [1] },
   },
-  deflated: { sharpe: 0.6, threshold: 0.45, probability: 0.83, trials: 12 },
+  probabilistic: { sharpe: 0.6, probability: 0.97, benchmark_sharpe: 0.5, benchmark_probability: 0.61, versions: 12 },
+  costs: [0, 5, 50].map((cost_bps) => ({ cost_bps, metrics: { ...METRICS, sharpe: 0.6 - cost_bps / 50 } })),
 };
 
 const REPORT: Report = {
@@ -147,15 +148,42 @@ function open(path: string, answers: Record<string, unknown>) {
 test("the checks are a tab of every backtest", async () => {
   open("/backtests/r/robustness", {});
   expect(await screen.findByText(/lost money in 3% of them and ended ahead of SPY in 41%/)).toBeTruthy();
-  expect(screen.getByText(/83% confidence that its true Sharpe ratio is above that bar/)).toBeTruthy();
+  const sure = screen.getByText(/97% confidence that the true one is above zero/).parentElement;
+  expect(sure?.textContent).toContain("and 61% that it is above the 0.50 of SPY");
+  expect(screen.getByText(/12 versions of this strategy have been tried/)).toBeTruthy();
   const versions = screen.getByText("Parameters").closest("table") as HTMLTableElement;
   expect([...versions.rows].slice(1).map((row) => row.cells[0]?.textContent)).toEqual(["window 50", "window 200 (default)"]);
+});
+
+test("the backtest's own cost is placed among the others", async () => {
+  open("/backtests/r/robustness", {});
+  const table = (await screen.findByText("Cost of each trade")).closest("table") as HTMLTableElement;
+  const rows = [...table.rows].slice(1).map((row) => [row.cells[0]?.textContent, row.cells[1]?.textContent]);
+  expect(rows).toEqual([
+    ["0 bp, or $0 on $10,000", "0.60"],
+    ["2 bp, or $2 on $10,000 (this backtest)", "0.60"],
+    ["5 bp, or $5 on $10,000", "0.50"],
+    ["50 bp, or $50 on $10,000", "\u22120.40"],
+  ]);
+});
+
+test("checks from before the probabilistic Sharpe ratio ask for another run", async () => {
+  const { probabilistic: _, costs: __, ...older } = CHECKS;
+  open("/backtests/r/robustness", { "/api/reports/r": { ...REPORT, robustness: older } });
+  expect(await screen.findByText(/Run the strategy again to get this/)).toBeTruthy();
+  expect(screen.queryByText("Cost of each trade")).toBeNull();
+});
+
+test("the same tickers held equally are a comparison", async () => {
+  open("/backtests/r", { "/api/reports/r": { ...REPORT, equal_weight: { ...METRICS, annual_return: 0.1234 } } });
+  expect(await screen.findByText("Same tickers, held equally")).toBeTruthy();
+  expect(screen.getByText("12.3%")).toBeTruthy();
 });
 
 test.each<[Report["robustness"], RegExp]>([
   [undefined, /Run the strategy again/],
   [{ reason: "Validation needs at least 252 trading days" }, /couldn't run: Validation needs/],
-  [{ ...CHECKS, walk_forward: null, variants: [], deflated: null }, /Add a grid/],
+  [{ ...CHECKS, walk_forward: null, variants: [], probabilistic: null }, /Add a grid/],
   [{ ...CHECKS, walk_forward: null }, /enough history to train on 3 years/],
 ])("missing checks are explained: %#", async (robustness, text) => {
   open("/backtests/r/robustness", { "/api/reports/r": { ...REPORT, robustness } });

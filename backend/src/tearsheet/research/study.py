@@ -16,7 +16,8 @@ import pandas as pd
 
 from tearsheet.analytics.attribution import attribute, regress
 from tearsheet.analytics.metrics import daily_returns, measure, monthly_returns
-from tearsheet.analytics.report import risk_free_rate, rounded
+from tearsheet.analytics.report import rounded
+from tearsheet.data.factors import risk_free_rate
 from tearsheet.engine.backtest import decision_bars, run_weights
 from tearsheet.engine.config import BacktestConfig
 from tearsheet.engine.market import Market

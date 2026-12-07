@@ -51,6 +51,18 @@ class EdgarClient:
         payload = self._fetch(TICKERS_URL).json()
         return {row["ticker"].upper().replace(".", "-"): row["cik_str"] for row in payload.values()}
 
+    def listings(self) -> pd.DataFrame:
+        """Return every listed company's ticker, number and name. `rank` is 0 for the largest."""
+        rows = list(self._fetch(TICKERS_URL).json().values())
+        return pd.DataFrame(
+            {
+                "ticker": [row["ticker"].upper().replace(".", "-") for row in rows],
+                "cik": [row["cik_str"] for row in rows],
+                "name": [row["title"] for row in rows],
+                "rank": range(len(rows)),
+            }
+        )
+
     def facts(self, cik: int) -> pd.DataFrame:
         """Return every XBRL value the company has filed, with its filing date."""
         try:

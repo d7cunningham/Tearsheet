@@ -1,8 +1,9 @@
-import { type FormEvent, lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 
 import { BacktesterPage } from "./backtester/BacktesterPage";
 import { CompanyPage } from "./companies/CompanyPage";
+import { CompanySearch } from "./companies/CompanySearch";
 import { ResearchPage } from "./companies/ResearchPage";
 import { DataPage } from "./DataPage";
 import { HomePage } from "./HomePage";
@@ -42,7 +43,8 @@ export function App() {
       <header className="topbar">
         <Link className="brand" to="/">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 17l6-7 4 4 8-9" />
+            <path d="M3 17l6-7M13 14l8-9" />
+            <path className="fall" d="M9 10l4 4" />
           </svg>
           Tearsheet
         </Link>
@@ -96,25 +98,14 @@ function MovedCompany() {
 /** Opens the report on a company from anywhere. Its page offers to create one that doesn't exist. */
 function GoToCompany() {
   const navigate = useNavigate();
-  const [ticker, setTicker] = useState("");
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!ticker.trim()) return;
-    navigate(`/research/${encodeURIComponent(ticker.trim())}`);
-    setTicker("");
-  }
-
   return (
-    <form className="search" role="search" onSubmit={submit}>
-      <input
-        aria-label="Open the report on a ticker"
-        value={ticker}
-        onChange={(event) => setTicker(event.target.value.toUpperCase())}
-        placeholder="Search a ticker"
-        autoComplete="off"
-      />
-    </form>
+    <CompanySearch
+      label="Open the report on a company"
+      className="search"
+      placeholder="Search a company"
+      onSubmit={(ticker) => navigate(`/research/${encodeURIComponent(ticker.toUpperCase())}`)}
+      direct
+    />
   );
 }
 

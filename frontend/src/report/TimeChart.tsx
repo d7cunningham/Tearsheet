@@ -33,10 +33,10 @@ interface Props {
   logo?: boolean;
 }
 
-const COLORS = { gain: "#00c805", loss: "#ff5000", quiet: "#8f9399", grid: "rgba(255, 255, 255, 0.055)", axis: "#989ca3" };
+const COLORS = { gain: "#00c805", loss: "#ff3b3b", quiet: "#8f9399", grid: "rgba(255, 255, 255, 0.055)", axis: "#989ca3" };
 const WASH = {
   gain: ["rgba(0, 200, 5, 0.34)", "rgba(0, 200, 5, 0)"],
-  loss: ["rgba(255, 80, 0, 0.34)", "rgba(255, 80, 0, 0)"],
+  loss: ["rgba(255, 59, 59, 0.34)", "rgba(255, 59, 59, 0)"],
 } as const;
 
 /** The size of text in the stylesheet, which a canvas doesn't inherit. */

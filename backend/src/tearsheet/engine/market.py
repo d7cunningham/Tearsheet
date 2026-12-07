@@ -1,7 +1,7 @@
 """The market data a backtest runs on."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 
 import numpy as np
@@ -10,6 +10,7 @@ import numpy.typing as npt
 from tearsheet.engine.errors import EngineError
 
 Matrix = npt.NDArray[np.float64]
+Vector = npt.NDArray[np.float64]
 
 PRICE_FIELDS = ("open", "high", "low", "close")
 MARKET_FIELDS = (*PRICE_FIELDS, "volume", "dividend", "split")
@@ -20,7 +21,8 @@ class Market:
     """Daily bars for a set of tickers. Matrices have one row per date, one column per ticker.
 
     Prices are as traded, with NaN where a ticker has no bar. `extra` holds any other daily
-    series, such as point-in-time fundamentals. Bars before `first_bar` are history a
+    series, such as point-in-time fundamentals. `cash_rate` is what cash earned over each day, or
+    zero if it isn't given. Bars before `first_bar` are history a
     strategy can look back on; trading starts at `first_bar`.
     """
 
@@ -34,6 +36,7 @@ class Market:
     dividend: Matrix
     split: Matrix
     extra: Mapping[str, Matrix] = field(default_factory=dict)
+    cash_rate: Vector | None = None
     first_bar: int = 0
 
     def __post_init__(self) -> None:
@@ -52,6 +55,8 @@ class Market:
         for name, values in self.extra.items():
             if values.shape != shape:
                 raise EngineError(f"{name} has the wrong shape")
+        if self.cash_rate is not None and self.cash_rate.shape != shape[:1]:
+            raise EngineError("cash_rate has the wrong shape")
 
     def truncate(self, bars: int) -> "Market":
         """Return the market as it looked after its first `bars` bars."""
@@ -60,8 +65,24 @@ class Market:
             tickers=self.tickers,
             **{name: getattr(self, name)[:bars].copy() for name in MARKET_FIELDS},
             extra={name: values[:bars].copy() for name, values in self.extra.items()},
+            cash_rate=None if self.cash_rate is None else self.cash_rate[:bars].copy(),
             first_bar=self.first_bar,
         )
+
+    def shocked(self, bar: int, factors: Vector) -> "Market":
+        """Return a market in which each ticker's price and volume jump at `bar` and stay there.
+
+        Everything before `bar` is the same, so nothing decided before it may change.
+        """
+        changed = {name: getattr(self, name).copy() for name in MARKET_FIELDS}
+        for name in PRICE_FIELDS:
+            changed[name][bar:] *= factors
+        changed["dividend"][bar + 1 :] *= factors
+        changed["volume"][bar:] *= factors**5
+        extra = {name: values.copy() for name, values in self.extra.items()}
+        for values in extra.values():
+            values[bar:] *= factors**5
+        return replace(self, **changed, extra=extra)
 
     @cached_property
     def last_close(self) -> Matrix:

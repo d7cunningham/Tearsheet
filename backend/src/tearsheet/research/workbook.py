@@ -23,7 +23,7 @@ from tearsheet.research.rating import HIGH, LOW, POINTS_PER_RETURN, VALUATION, d
 from tearsheet.research.target import CASH_FLOW_NAME, CLOSING, NEWS_EFFECT, NEWS_NAME
 
 _MILLION = 1e6
-_INK, _GOLD, _PALE, _LINE = "#111111", "#D9A400", "#FFF6D6", "#BFBFBF"
+_INK, _ACCENT, _PALE, _LINE = "#111111", "#009A04", "#E9F7E9", "#BFBFBF"
 _BLUE, _GREEN = "#0000FF", "#008000"
 
 _MONEY = "$#,##0.00;($#,##0.00);-"
@@ -106,10 +106,10 @@ class _Sheet:
     def heading(self, title: str, *columns: str) -> None:
         """Start a table, with its name over the first column."""
         band = {"bold": True, "font_color": "#FFFFFF", "bg_color": _INK}
-        self.text(self.row, 0, title, **band, bottom=2, bottom_color=_GOLD)
+        self.text(self.row, 0, title, **band, bottom=2, bottom_color=_ACCENT)
         for col, name in enumerate(columns, 1):
             self.text(
-                self.row, col, name, **band, bottom=2, bottom_color=_GOLD,
+                self.row, col, name, **band, bottom=2, bottom_color=_ACCENT,
                 align="right", text_wrap=True,
             )  # fmt: skip
         self.row += 1
@@ -285,7 +285,7 @@ class _Writer:
             data.input(data.row, 2, prices["market"][day], _NUMBER)
             data.row += 1
         chart = self.book.add_chart({"type": "line"})
-        for col, colour in ((1, _GOLD), (2, "#808080")):
+        for col, colour in ((1, _ACCENT), (2, "#808080")):
             chart.add_series({
                 "name": [data.name, first - 1, col],
                 "categories": [data.name, first, 0, data.row - 1, 0],
@@ -401,7 +401,7 @@ class _Writer:
             self.refs[f"latest_{name}"] = s.ref(rows[name], last)
 
         chart = self.book.add_chart({"type": "column"})
-        for name, colour in (("revenue", _INK), ("net_income", _GOLD)):
+        for name, colour in (("revenue", _INK), ("net_income", _ACCENT)):
             chart.add_series({
                 "name": [s.name, rows[name], 0],
                 "categories": [s.name, 2, 1, 2, len(names)],
@@ -1062,7 +1062,7 @@ class _Writer:
             s.row += 1
         s.note("As of the report. These don't change with the model.")
         chart = self.book.add_chart({"type": "bar", "subtype": "stacked"})
-        for col, fill in ((1, {"none": True}), (3, {"color": _GOLD})):
+        for col, fill in ((1, {"none": True}), (3, {"color": _ACCENT})):
             chart.add_series({
                 "name": [s.name, first - 1, col],
                 "categories": [s.name, first, 0, first + len(rows) - 1, 0],

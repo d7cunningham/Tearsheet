@@ -1,7 +1,7 @@
 """Run a strategy over a market."""
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,6 +23,7 @@ from tearsheet.engine.strategy import (
 )
 
 LOOKAHEAD_CHECKS = 6
+LARGE_ORDER = 0.05
 
 StrategyClass = type[Strategy] | type[SignalStrategy]
 
@@ -95,8 +96,10 @@ def decision_bars(
 def checked_signals(strategy: type[SignalStrategy], market: Market) -> Matrix:
     """Compute a strategy's weights and verify that none depend on the future.
 
-    The strategy runs again on data cut off at several points. If a weight from before the cut
-    changes, it was using information from after it.
+    The strategy runs again with a different future at several points: none at all, and one in
+    which prices and volumes suddenly jump. If a weight from before the change is different, it was
+    using information from after it. The jumps expose peeking that only matters on unusual days,
+    such as selling before a crash, which a plain cut almost always misses.
     """
     weights = _signals(strategy, market)
     total = len(market.dates)
@@ -105,18 +108,27 @@ def checked_signals(strategy: type[SignalStrategy], market: Market) -> Matrix:
     for cut in sorted(set(cuts.tolist())):
         if not market.first_bar < cut < total:
             continue
-        shortened = _signals(strategy, market.truncate(cut))
         rows = slice(market.first_bar, cut)
-        same = np.isclose(weights[rows], shortened[rows], rtol=1e-7, atol=1e-9, equal_nan=True)
-        if not same.all():
+        for future in _other_futures(market, cut):
+            other = _signals(strategy, future)
+            same = np.isclose(weights[rows], other[rows], rtol=1e-7, atol=1e-9, equal_nan=True)
+            if same.all():
+                continue
             bar = market.first_bar + int(np.argwhere(~same.all(axis=1))[0, 0])
             raise LookAheadError(
-                f"Look-ahead bias: the weights for {_day(market, bar)} change when data after "
-                f"{_day(market, cut - 1)} is removed. Common causes are shift(-1), centred "
-                f"windows, and means or ranks taken over the whole history. Unseeded random "
-                f"numbers also cause this."
+                f"Look-ahead bias: the weights for {_day(market, bar)} depend on data from after "
+                f"{_day(market, cut - 1)}. Common causes are shift(-1), centred windows, and "
+                f"means or ranks taken over the whole history. Unseeded random numbers also "
+                f"cause this."
             )
     return weights
+
+
+def _other_futures(market: Market, cut: int) -> Iterator[Market]:
+    yield market.truncate(cut)
+    jumps = np.where(np.arange(len(market.tickers)) % 2 == 0, 2.0, 0.5)
+    yield market.shocked(cut, jumps)
+    yield market.shocked(cut, 1 / jumps)
 
 
 def _signals(strategy: type[SignalStrategy], market: Market) -> Matrix:
@@ -235,8 +247,7 @@ def _run_events(
     decide[list(replacements)] = True
 
     position, last_price = np.zeros(n), np.full(n, np.nan)
-    account = np.zeros(4)
-    account[kernel.CASH] = config.initial_cash
+    account = kernel.open_account(config.initial_cash)
     history = BacktestHistory.empty(total, n)
     nothing = _Orders(0, np.zeros(n, dtype=np.int8), np.zeros(n))
     queue: deque[_Orders] = deque()
@@ -360,6 +371,7 @@ def build_result(
         weights=weights,
         trades=trades,
         financing=float(account[kernel.FINANCING]),
+        interest=float(account[kernel.INTEREST]),
         config=config,
         warnings=tuple(_warnings(market, history, account)),
         open_orders=open_orders,
@@ -383,7 +395,47 @@ def _warnings(
         messages.append(
             f"{market.tickers[i]}: {unfilled[i]} order(s) dropped because there was no price."
         )
-    return messages
+    return messages + _large_orders(market, history) + _odd_prices(market, history)
+
+
+def _large_orders(market: Market, history: BacktestHistory) -> list[str]:
+    """Point out orders that could hardly have been filled at the price they got."""
+    ordered = (history.traded != 0) & (history.events == 0)
+    volume = np.nan_to_num(market.volume)
+    share = np.abs(history.traded) / np.where(volume > 0, volume, np.inf)
+    large = ordered & ((share > LARGE_ORDER) | (volume <= 0))
+    if not large.any():
+        return []
+    names = [market.tickers[i] for i in np.flatnonzero(large.any(axis=0))]
+    return [
+        f"{large.sum()} of {ordered.sum()} orders were for more than {LARGE_ORDER:.0%} of the "
+        f"shares traded that day ({_listed(names)}). Orders that large move the price, so the "
+        f"real result would have been worse. Use less cash or higher costs."
+    ]
+
+
+def _odd_prices(market: Market, history: BacktestHistory) -> list[str]:
+    """Point out price moves during a position that look like mistakes in the data."""
+    before = np.full_like(market.close, np.nan)
+    before[1:] = market.last_close[:-1] / market.split[1:]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        growth = (market.close + market.dividend) / before
+        after = np.full_like(growth, np.nan)
+        after[:-1] = growth[1:]
+        reverses = (np.abs(growth - 1) > 0.4) & (np.abs(growth * after - 1) < 0.1)
+        odd = (growth > 3) | (growth < 0.25) | reverses
+    held = np.zeros_like(odd)
+    held[1:] = history.positions[:-1] != 0
+    return [
+        f"{market.tickers[i]}'s price changed by {growth[bar, i] - 1:+.0%} on {_day(market, bar)}"
+        f"{' and went back the next day' if reverses[bar, i] else ''}, while it was held. Check "
+        f"that this isn't a mistake in the price data."
+        for bar, i in np.argwhere(odd & held)[:5]
+    ]
+
+
+def _listed(names: Sequence[str]) -> str:
+    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
 
 
 def _describe_weight(weight: float) -> str:

@@ -69,8 +69,7 @@ def run_orders(placed: Sequence[Placed], market: Market, config: BacktestConfig)
 
     bars, params = kernel.make_bars(market, config), kernel.make_params(config)
     position, last_price = np.zeros(n), np.full(n, np.nan)
-    account = np.zeros(4)
-    account[kernel.CASH] = config.initial_cash
+    account = kernel.open_account(config.initial_cash)
     history = BacktestHistory.empty(total, n)
     for t in range(market.first_bar, total):
         kernel.step(

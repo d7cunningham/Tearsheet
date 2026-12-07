@@ -127,11 +127,13 @@ export function ReportBody({ report, tradesHref }: { report: Report; tradesHref?
             />
             <Fact name="Trading costs" value={dollars(activity.costs)} />
             <Fact name="Borrowing costs" value={dollars(activity.financing)} />
+            {activity.interest !== undefined && <Fact name="Interest on cash" value={dollars(activity.interest)} />}
           </dl>
           <p className="note">
             Orders fill at the {settings.delay === 1 ? "next" : `${settings.delay}th`}{" "}
             {settings.fill_at}. Each trade pays half of a {settings.costs.spread_bps} bp spread plus{" "}
             {settings.costs.slippage_bps} bp of slippage.
+            {settings.cash_interest && " Idle cash earns the Treasury bill rate."}
           </p>
         </section>
       </div>
@@ -176,7 +178,7 @@ export function toLines(report: Pick<Report, "name" | "benchmark">, ours: number
 }
 
 function Comparison({ report }: { report: Report }) {
-  const { metrics, benchmark } = report;
+  const { metrics, benchmark, equal_weight: held } = report;
   const rows: [string, (m: Metrics) => string][] = [
     ["Total return", (m) => percent(m.total_return)],
     ["Return a year", (m) => percent(m.annual_return)],
@@ -203,6 +205,11 @@ function Comparison({ report }: { report: Report }) {
                 {benchmark.ticker}
               </th>
             )}
+            {held && (
+              <th scope="col" className="number">
+                Same tickers, held equally
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -211,6 +218,7 @@ function Comparison({ report }: { report: Report }) {
               <th scope="row">{name}</th>
               <td className="number">{value(metrics)}</td>
               {benchmark && <td className="number quiet">{value(benchmark.metrics)}</td>}
+              {held && <td className="number quiet">{value(held)}</td>}
             </tr>
           ))}
           {benchmark && (
@@ -218,17 +226,23 @@ function Comparison({ report }: { report: Report }) {
               <tr>
                 <th scope="row">Beta to {benchmark.ticker}</th>
                 <td className="number">{decimal(benchmark.beta)}</td>
-                <td />
+                <td colSpan={held ? 2 : 1} />
               </tr>
               <tr>
                 <th scope="row">Correlation with {benchmark.ticker}</th>
                 <td className="number">{decimal(benchmark.correlation)}</td>
-                <td />
+                <td colSpan={held ? 2 : 1} />
               </tr>
             </>
           )}
         </tbody>
       </table>
+      {held && (
+        <p className="note">
+          If holding the same tickers did as well, the result comes from choosing them and not from the strategy. Tickers
+          chosen today are often ones already known to have done well.
+        </p>
+      )}
       {metrics.max_drawdown.depth < 0 && (
         <p className="note">
           The worst fall ran from {day(peak)} to {day(trough)} and{" "}

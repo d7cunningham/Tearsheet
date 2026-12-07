@@ -173,7 +173,7 @@ def test_deleting_reports_keeps_the_count_of_versions_tried(
     assert client.delete(url).status_code == 404
     assert [row["id"] for row in client.get("/api/results").json()] == [kept]
     assert [p.name for p in (tmp_path / "storage" / "reports").iterdir()] == [kept]
-    assert len(ResearchLog(tmp_path / "storage").trials("Hold")) == 2
+    assert ResearchLog(tmp_path / "storage").versions("Hold") == 2
 
 
 @pytest.mark.parametrize("bad", ["..", "%2E%2E", "..%2Fprices", "."])

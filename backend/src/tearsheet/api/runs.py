@@ -83,6 +83,7 @@ class RunSettings(BaseModel):
     max_leverage: float = BacktestConfig.max_leverage
     whole_shares: bool = BacktestConfig.whole_shares
     delisting_recovery: float = BacktestConfig.delisting_recovery
+    cash_interest: bool = BacktestConfig.cash_interest
     costs: CostSettings = CostSettings()
 
     def to_config(self) -> BacktestConfig:

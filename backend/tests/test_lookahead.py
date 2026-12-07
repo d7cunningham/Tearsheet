@@ -91,11 +91,27 @@ class UsesCentredWindow(SignalStrategy):
         return (data.close > data.close.rolling(11, center=True).mean()) / 4
 
 
+class SellsBeforeCrashes(SignalStrategy):
+    """Such days are rare, so cutting off the data almost never shows it."""
+
+    def signals(self, data: SignalData) -> pd.DataFrame:
+        return (data.close.shift(-1) / data.close > 0.75) / 4
+
+
+class BuysBeforeBusyDays(SignalStrategy):
+    def signals(self, data: SignalData) -> pd.DataFrame:
+        volume = data.field("volume")
+        return (volume.shift(-1) > 3 * volume) / 4
+
+
 def test_honest_signals_pass() -> None:
     assert len(run(Honest, random_market(4)).equity) == 300
 
 
-@pytest.mark.parametrize("cheat", [PeeksOneBar, UsesFullSampleMean, UsesCentredWindow])
+@pytest.mark.parametrize(
+    "cheat",
+    [PeeksOneBar, UsesFullSampleMean, UsesCentredWindow, SellsBeforeCrashes, BuysBeforeBusyDays],
+)
 def test_signals_that_use_the_future_are_rejected(cheat: type[SignalStrategy]) -> None:
     with pytest.raises(LookAheadError, match="Look-ahead bias"):
         run(cheat, random_market(4))

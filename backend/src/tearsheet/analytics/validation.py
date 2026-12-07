@@ -2,11 +2,10 @@
 
 - Walk-forward: choose parameters on past data, trade them on the next stretch, repeat.
 - Bootstrap: reshuffle history to see the range of outcomes the same strategy could have had.
-- Deflated Sharpe ratio: allow for how many versions were tried before this one.
+- Probabilistic Sharpe ratio: how sure a Sharpe ratio is, given how long and uneven the record is.
 """
 
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass
 from statistics import NormalDist
 
@@ -18,7 +17,6 @@ from tearsheet.analytics.metrics import TRADING_DAYS
 
 Vector = npt.NDArray[np.float64]
 
-_EULER = 0.5772156649015329
 _NORMAL = NormalDist()
 _TINY = 1e-12
 
@@ -86,7 +84,7 @@ def best_variant(curves: Vector, rate: Vector) -> int:
     return int(np.argmax([-math.inf if score is None else score for score in scores]))
 
 
-# Deflated Sharpe ratio
+# Probabilistic Sharpe ratio
 
 
 @dataclass(frozen=True)
@@ -97,20 +95,6 @@ class SharpeStats:
     skew: float
     kurtosis: float
     days: int
-
-
-@dataclass(frozen=True)
-class Deflated:
-    """The deflated Sharpe ratio. Both Sharpe values are annual.
-
-    `threshold` is the best Sharpe ratio expected from this many attempts with no skill at all.
-    `probability` is the confidence that the true Sharpe ratio is above it.
-    """
-
-    sharpe: float
-    threshold: float
-    probability: float
-    trials: int
 
 
 def sharpe_stats(excess: Vector) -> SharpeStats | None:
@@ -129,28 +113,16 @@ def sharpe_stats(excess: Vector) -> SharpeStats | None:
     )
 
 
-def expected_best(variance: float, trials: int) -> float:
-    """Expected highest Sharpe ratio among `trials` strategies that have no skill."""
-    if trials < 2:
-        return 0.0
-    first = _NORMAL.inv_cdf(1 - 1 / trials)
-    second = _NORMAL.inv_cdf(1 - 1 / (trials * math.e))
-    return math.sqrt(variance) * ((1 - _EULER) * first + _EULER * second)
+def probabilistic_sharpe(stats: SharpeStats, threshold: float = 0.0) -> float:
+    """Return the confidence that the true Sharpe ratio is above an annual `threshold`.
 
-
-def deflate(stats: SharpeStats, trials: Sequence[float]) -> Deflated:
-    """Compute the deflated Sharpe ratio (Bailey and Lopez de Prado, 2014).
-
-    `trials` holds the daily Sharpe ratio of every version tried, including this one. Versions
-    are treated as independent. Similar ones aren't, which makes the result cautious.
+    From Bailey and Lopez de Prado (2012). A short record, sudden losses and extreme days all make
+    a Sharpe ratio less certain than it looks.
     """
-    variance = float(np.var(trials, ddof=1)) if len(trials) > 1 else 0.0
-    threshold = expected_best(variance, len(trials))
     s = stats.sharpe
     error = math.sqrt(max(_TINY, 1 - stats.skew * s + (stats.kurtosis - 1) / 4 * s**2))
-    score = (s - threshold) * math.sqrt(stats.days - 1) / error
-    year = math.sqrt(TRADING_DAYS)
-    return Deflated(s * year, threshold * year, _NORMAL.cdf(score), max(1, len(trials)))
+    gap = s - threshold / math.sqrt(TRADING_DAYS)
+    return _NORMAL.cdf(gap * math.sqrt(stats.days - 1) / error)
 
 
 # Bootstrap

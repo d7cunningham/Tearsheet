@@ -44,6 +44,16 @@ def fetch_factors(transport: httpx2.BaseTransport | None = None) -> pd.DataFrame
     return factors.rename_axis("date").reset_index()
 
 
+def risk_free_rate(factors: pd.DataFrame | None, dates: pd.DatetimeIndex) -> pd.Series:
+    """Return the risk-free return for each date, or zero without factor data.
+
+    The library is published a month or two late, so the last known rate is carried forward.
+    """
+    if factors is None:
+        return pd.Series(0.0, index=dates)
+    return factors["risk_free"].reindex(dates, method="ffill").fillna(0.0)
+
+
 def spread_monthly_rate(monthly: pd.Series, days: pd.DatetimeIndex) -> pd.Series:
     """Turn monthly rates into daily ones that compound to the same total.
 

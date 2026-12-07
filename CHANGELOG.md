@@ -23,6 +23,39 @@ What was added in each phase, newest first. The reasons behind major choices are
 | 13 | AI context section (optional) | Done: news sentiment, reasons for the rating and target |
 | 14 | Polish and research write-ups | Not started |
 
+## Backtester accuracy check, company search and new colours (2026-12-03)
+
+### Checked
+- **The backtester's accounts are right.** A second simulator, written separately in plain Python, gave the same account value on every day for
+  25 random portfolios of real shares, with short positions, splits, dividends and costs. The Backtrader library gave the same on
+  three more. SPY's yearly returns match the published ones.
+- **Every trap that was tested:** look-ahead, costs, cash, large orders, price errors, tickers chosen with hindsight, and how often luck passes the
+  Sharpe test. What was wrong is under Fixed.
+
+### Added
+- **Search by company name.** "apple", "mcdonald's", "google" and "mircosoft" all work, here and in the top bar. Names come from the SEC's list and are
+  updated weekly. A guess at a misspelled name has to be confirmed before a report is made.
+- **Trading costs on the Robustness tab:** the same strategy if each trade cost 0 to 50 basis points.
+- **Same tickers, held equally:** a second comparison that shows how much of a result comes from the choice of tickers.
+- **Warnings** for orders above 5% of a day's volume, and for price moves that look like mistakes in the data.
+
+### Changed
+- **The probabilistic Sharpe ratio replaced the deflated one.** It doesn't correct for how many versions were tried, so that number is shown next to it. Older
+  backtests need another run to get it.
+- **The AI text in reports is about half as long:** two sentences on the rating and two on the target. It reads fewer figures too, so it costs about
+  $0.00025 and not $0.0005. The news summary is one sentence.
+- **Green and red replaced gold** as the main colours, also in the Excel export. Estimates of value are green above the price and red below.
+
+### Fixed
+- **Strategies that peek at the future only on rare days got through.** One that sold before every 7% fall was caught in 1 of 20 tries, and now in all 20.
+  This only concerned `SignalStrategy`.
+- **Idle cash earned nothing.** It now earns the Treasury bill rate. This made strategies that are often out of the market look worse than they were. Forward tests
+  that are already running keep their old rules.
+
+### Not covered
+- Companies that went bankrupt and that you don't list are still missing from a backtest.
+- Nothing can prove that a strategy doesn't peek, or what real trading would have cost.
+
 ## Written reasons and more accurate financials (2026-12-03)
 
 ### Added

@@ -12,12 +12,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from tearsheet.analytics.report import Benchmark, build_report, risk_free_rate
+from tearsheet.analytics.report import Benchmark, build_report
 from tearsheet.analytics.validation import excess_returns, sharpe_stats
 from tearsheet.data.cache import Cache
 from tearsheet.data.errors import DataError
+from tearsheet.data.factors import risk_free_rate
 from tearsheet.data.loader import load_market
 from tearsheet.data.tickers import normalise_ticker
+from tearsheet.engine.backtest import run_weights
 from tearsheet.engine.config import BacktestConfig
 from tearsheet.engine.market import Market
 from tearsheet.engine.result import BacktestResult
@@ -93,6 +95,7 @@ def run_backtest(
         benchmark,
         factors,
         [*notes, *missing],
+        _equal_weight(ready.market, request.config),
     )
     report["version"] = result_version(request.source, report["settings"])
     if not request.holdout:
@@ -161,6 +164,20 @@ def load_benchmark(cache: Cache, name: str, curve: pd.Series) -> tuple[Benchmark
         ]
     values = (market.last_close * market.return_factor)[:, 0]
     return Benchmark(ticker, pd.Series(values, index=dates)), []
+
+
+def _equal_weight(market: Market, config: BacktestConfig) -> pd.Series | None:
+    """Return an account that held every ticker in equal parts, rebalanced monthly.
+
+    People pick tickers they know did well. Comparing with the same tickers shows how much of a
+    result comes from that choice and how much from the strategy's decisions.
+    """
+    if len(market.tickers) < 2:
+        return None
+    priced = np.isfinite(market.close)
+    weights = priced / np.maximum(1, priced.sum(axis=1, keepdims=True))
+    weights *= min(1.0, config.max_leverage)
+    return run_weights(weights, market, config, "monthly").equity_curve
 
 
 def _holdout_note(uses: int, name: str) -> str:
