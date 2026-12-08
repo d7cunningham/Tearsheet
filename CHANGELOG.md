@@ -27,6 +27,7 @@ What was built in each phase, newest first. The reasons behind major choices are
 - **Strategies** can trade `universe = ["sp500"]` and import SciPy, scikit-learn and CVXPY. A [porting guide](docs/porting-from-quantconnect.md) covers bringing strategies over from QuantConnect.
 - **Backtests on financials** start when most members' SEC financials begin (late 2010), with a note, instead of warning about every company. A solver's rounding no longer fails validation as excess leverage.
 - The unused investibility score code was removed. Its list of S&P 500 members stays as `tearsheet members update`.
+- The README links a demo video from the top, with the home page screenshot as its thumbnail.
 
 ## 2026-12-07: Index membership
 - Strategies can read S&P 500 membership by day (`sp500_member`), so they pick from the index as it was, not today's.

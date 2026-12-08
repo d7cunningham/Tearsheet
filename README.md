@@ -8,7 +8,9 @@ The second was testing trading ideas. The free backtesters I tried were slow, or
 
 The name comes from finance, where a tearsheet is a one-page summary of a strategy or a company.
 
-![The home page, with the backtester and company research side by side](docs/images/home.png)
+[Watch the demo on YouTube](https://youtu.be/dZ8w6LCKu3E): a new report on Amazon, how its price target is set, and a backtest.
+
+[![The home page, with the backtester and company research side by side. Click to watch the demo.](docs/images/home.png)](https://youtu.be/dZ8w6LCKu3E)
 
 ## The research report
 
